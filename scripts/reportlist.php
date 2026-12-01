@@ -16,6 +16,8 @@ $columns = array(
     array( 'db' => '`u`.`costunitprice`',  'dt' => 'costunitprice',  'field' => 'costunitprice' ),
     array( 'db' => '`ub`.`product_code`',  'dt' => 'product_code',   'field' => 'product_code' ),
     array( 'db' => '`ub`.`product_name`',  'dt' => 'product_name',   'field' => 'product_name' ),
+    array( 'db' => '`ub`.`model_no`',      'dt' => 'model_no',       'field' => 'model_no' ),
+    array( 'db' => '`uc`.`category`',      'dt' => 'category',       'field' => 'category' ),
     array( 'db' => '`uu`.`unit`',          'dt' => 'unit',           'field' => 'unit' )
 );
 
@@ -34,6 +36,7 @@ $joinQuery = "FROM `tbl_stock` AS `u`
     LEFT JOIN `tbl_location` AS `ua` ON (`ua`.`idtbl_location` = `u`.`tbl_location_idtbl_location`)
     LEFT JOIN `tbl_warehouse` AS `uw` ON (`uw`.`idtbl_warehouse` = `u`.`warehouse_id`)
     LEFT JOIN `tbl_product` AS `ub` ON (`ub`.`idtbl_product` = `u`.`tbl_product_idtbl_product`)
+    LEFT JOIN `tbl_category` AS `uc` ON (`uc`.`idtbl_category` = `ub`.`tbl_category_idtbl_category`)
     LEFT JOIN `tbl_unit` AS `uu` ON (`uu`.`idtbl_unit` = `ub`.`tbl_unit_idtbl_unit`)";
 
 $extraWhere = "`u`.`status` IN (1, 2)";

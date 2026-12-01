@@ -45,7 +45,7 @@ include "include/topnavbar.php";
                             <div class="fld">
                                 <label>Filter results</label>
                                 <input type="text" id="filterText" class="form-control"
-                                    placeholder="Product, code, batch or warehouse">
+                                    placeholder="Product, code, category, batch or warehouse">
                             </div>
 
                             <?php if (!empty($canviewall)) { ?>
@@ -159,7 +159,7 @@ $(document).ready(function() {
         viewRows = allRows.filter(function(r) {
             if (sup && String(r.supplier_id || 'none') !== sup) return false;
             if (!q) return true;
-            return [r.product_name, r.product_code, r.model_no, r.wh_name, r.grn_no]
+            return [r.product_name, r.product_code, r.model_no, r.category_name, r.wh_name, r.grn_no]
                 .join(' ').toLowerCase().indexOf(q) !== -1;
         });
 
@@ -176,6 +176,7 @@ $(document).ready(function() {
                 '<td>' + (i + 1) + '</td>' +
                 '<td class="nm">' + esc(r.product_name) + '<div class="sr-code">' + esc(r.product_code) + '</div></td>' +
                 '<td>' + esc(r.model_no) + '</td>' +
+                '<td>' + esc(r.category_name) + '</td>' +
                 '<td>' + esc(r.wh_name) + '</td>' +
                 '<td class="text-right">' + qtyFmt(qty) + '</td>' +
                 '<td class="text-center"><span class="sr-uom">' + esc(r.unit) + '</span></td>' +
@@ -186,19 +187,19 @@ $(document).ready(function() {
         });
 
         if (!viewRows.length) {
-            body = '<tr><td colspan="9" class="text-center text-muted py-4">No stock found.</td></tr>';
+            body = '<tr><td colspan="10" class="text-center text-muted py-4">No stock found.</td></tr>';
         }
 
         $('#reportBody').html(
             '<div class="sr-table-wrap"><div class="table-responsive">' +
             '<table class="table table-sm table-hover"><thead><tr>' +
-                '<th>#</th><th>Product</th><th>Model no</th><th>Location</th>' +
+                '<th>#</th><th>Product</th><th>Model no</th><th>Category</th><th>Location</th>' +
                 '<th class="text-right">Quantity</th><th class="text-center">UOM</th>' +
                 '<th class="text-right">GRN unit price</th><th class="text-right">Cost price</th>' +
                 '<th class="text-right">Total</th>' +
             '</tr></thead><tbody>' + body + '</tbody>' +
             '<tfoot><tr style="font-weight:700;background:#f8f9fa;">' +
-                '<td colspan="4" class="text-right">Grand total</td>' +
+                '<td colspan="5" class="text-right">Grand total</td>' +
                 '<td class="text-right">' + qtyFmt(totalQty) + '</td><td></td><td></td><td></td>' +
                 '<td class="text-right">' + money(totalValue) + '</td></tr></tfoot>' +
             '</table></div></div>');
@@ -224,19 +225,19 @@ $(document).ready(function() {
             ['All Stock Information'],
             ['Supplier: ' + supplierLabel() + '   |   Scope: ' + scopeLabel()],
             [],
-            ['#', 'Code', 'Product', 'Model no', 'Supplier', 'Location', 'Qty', 'UOM', 'GRN unit price', 'Cost price', 'Total']
+            ['#', 'Code', 'Product', 'Model no', 'Category', 'Supplier', 'Location', 'Qty', 'UOM', 'GRN unit price', 'Cost price', 'Total']
         ];
         var tq = 0, tv = 0;
         viewRows.forEach(function(r, i) {
             var qty = parseFloat(r.qty) || 0, cost = parseFloat(r.cost_price) || 0, gp = parseFloat(r.grn_unit_price) || 0;
             tq += qty; tv += qty * cost;
-            aoa.push([i + 1, r.product_code || '', r.product_name || '', r.model_no || '', r.supplier_name || '',
-                      r.wh_name || '', qty, r.unit || '', gp, cost, qty * cost]);
+            aoa.push([i + 1, r.product_code || '', r.product_name || '', r.model_no || '', r.category_name || '',
+                      r.supplier_name || '', r.wh_name || '', qty, r.unit || '', gp, cost, qty * cost]);
         });
-        aoa.push(['', '', '', '', '', 'Grand total', tq, '', '', '', tv]);
+        aoa.push(['', '', '', '', '', '', 'Grand total', tq, '', '', '', tv]);
 
         var ws = XLSX.utils.aoa_to_sheet(aoa);
-        ws['!cols'] = [{wch:5},{wch:14},{wch:32},{wch:20},{wch:24},{wch:16},{wch:10},{wch:8},{wch:14},{wch:12},{wch:14}];
+        ws['!cols'] = [{wch:5},{wch:14},{wch:32},{wch:20},{wch:20},{wch:24},{wch:16},{wch:10},{wch:8},{wch:14},{wch:12},{wch:14}];
         var wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'All Stock');
         XLSX.writeFile(wb, 'All_Stock_Information.xlsx');
@@ -255,18 +256,19 @@ $(document).ready(function() {
             ' | Stock lines: ' + $('#sumLines').text() +
             ' | Total quantity: ' + $('#sumQty').text() +
             ' | Total value: ' + $('#sumValue').text() + '</div>' +
-            '<table><thead><tr><th>#</th><th>Code</th><th>Product</th><th>Model no</th><th>Location</th>' +
+            '<table><thead><tr><th>#</th><th>Code</th><th>Product</th><th>Model no</th><th>Category</th><th>Location</th>' +
             '<th class="r">Qty</th><th>UOM</th><th class="r">GRN unit price</th><th class="r">Cost price</th><th class="r">Total</th></tr></thead><tbody>';
         var tq = 0, tv = 0;
         viewRows.forEach(function(r, i) {
             var qty = parseFloat(r.qty) || 0, cost = parseFloat(r.cost_price) || 0, gp = parseFloat(r.grn_unit_price) || 0;
             tq += qty; tv += qty * cost;
             h += '<tr><td>' + (i + 1) + '</td><td>' + esc(r.product_code) + '</td><td>' + esc(r.product_name) +
-                '</td><td>' + esc(r.model_no) + '</td><td>' + esc(r.wh_name) + '</td><td class="r">' + qtyFmt(qty) +
+                '</td><td>' + esc(r.model_no) + '</td><td>' + esc(r.category_name) + '</td><td>' + esc(r.wh_name) +
+                '</td><td class="r">' + qtyFmt(qty) +
                 '</td><td>' + esc(r.unit) + '</td><td class="r">' + money(gp) + '</td><td class="r">' +
                 money(cost) + '</td><td class="r">' + money(qty * cost) + '</td></tr>';
         });
-        h += '</tbody><tfoot><tr><td colspan="5" class="r">Grand total</td><td class="r">' + qtyFmt(tq) +
+        h += '</tbody><tfoot><tr><td colspan="6" class="r">Grand total</td><td class="r">' + qtyFmt(tq) +
             '</td><td></td><td></td><td></td><td class="r">' + money(tv) + '</td></tr></tfoot></table></body></html>';
         w.document.write(h); w.document.close(); w.focus();
         setTimeout(function() { w.print(); }, 300);
@@ -295,20 +297,20 @@ $(document).ready(function() {
             body.push([
                 String(i + 1),
                 (r.product_code ? r.product_code + ' - ' : '') + (r.product_name || ''),
-                r.model_no || '', r.wh_name || '',
+                r.model_no || '', r.category_name || '', r.wh_name || '',
                 qtyFmt(qty), r.unit || '', money(gp), money(cost), money(qty * cost)
             ]);
         });
 
         doc.autoTable({
             startY: 72,
-            head: [['#', 'Product', 'Model no', 'Location', 'Qty', 'UOM', 'GRN unit price', 'Cost price', 'Total']],
+            head: [['#', 'Product', 'Model no', 'Category', 'Location', 'Qty', 'UOM', 'GRN unit price', 'Cost price', 'Total']],
             body: body,
-            foot: [['', 'Grand total', '', '', qtyFmt(tq), '', '', '', money(tv)]],
+            foot: [['', 'Grand total', '', '', '', qtyFmt(tq), '', '', '', money(tv)]],
             styles: { fontSize: 8, cellPadding: 3 },
             headStyles: { fillColor: [163, 15, 45] },
             footStyles: { fillColor: [247, 248, 251], textColor: 20, fontStyle: 'bold' },
-            columnStyles: { 4: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' } },
+            columnStyles: { 5: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' } },
             margin: { left: 40, right: 40 }
         });
 

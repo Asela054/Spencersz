@@ -45,7 +45,7 @@
 								</div>
 								<div class="grow">
 									<label for="quicksearch">Filter results</label>
-									<input type="text" id="quicksearch" class="form-control form-control-sm" placeholder="Product, code, batch or warehouse" disabled>
+									<input type="text" id="quicksearch" class="form-control form-control-sm" placeholder="Product, code, model, category, batch or warehouse" disabled>
 								</div>
 
 								<?php if (!empty($canviewall)) { ?>
@@ -232,6 +232,7 @@ function generateTable(type, items) {
         rows += '<tr>' +
             '<td><div>' + esc(item.product_name) + '</div><div class="code">' + esc(item.product_code) + '</div></td>' +
             '<td>' + esc(item.model_no) + '</td>' +
+            '<td>' + esc(type) + '</td>' +
             '<td>' + esc(item.wh_name) + '</td>' +
             '<td class="num">' + fmtQty(qty) + '</td>' +
             '<td class="ctr"><span class="pill">' + esc(item.measure_type) + '</span></td>' +
@@ -249,13 +250,13 @@ function generateTable(type, items) {
         '<div class="sr-table-wrap">' +
             '<table class="sr-table">' +
                 '<thead><tr>' +
-                    '<th>Product</th><th>Model no</th><th>Warehouse</th>' +
+                    '<th>Product</th><th>Model no</th><th>Category</th><th>Warehouse</th>' +
                     '<th class="num">Quantity</th><th class="ctr">UOM</th>' +
                     '<th class="num">Cost price</th><th class="num">Total</th>' +
                 '</tr></thead>' +
                 '<tbody>' + rows + '</tbody>' +
                 '<tfoot><tr>' +
-                    '<td colspan="3" class="num">Category total</td>' +
+                    '<td colspan="4" class="num">Category total</td>' +
                     '<td class="num">' + fmtQty(groupQty) + '</td>' +
                     '<td></td><td></td>' +
                     '<td class="num">' + fmt(groupTotal) + '</td>' +
@@ -324,20 +325,20 @@ function exportToPDF() {
             gq += q; gt += q * p;
             body.push([
                 (it.product_code ? it.product_code + ' - ' : '') + (it.product_name || ''),
-                it.model_no || '', it.wh_name || '', fmtQty(q), it.measure_type || '', fmt(p), fmt(q * p)
+                it.model_no || '', name, it.wh_name || '', fmtQty(q), it.measure_type || '', fmt(p), fmt(q * p)
             ]);
         });
 
         doc.autoTable({
             startY: y,
-            head: [[{ content: name, colSpan: 7, styles: { halign: 'left', fillColor: [163, 15, 45], textColor: 255 } }],
-                   ['Product', 'Model no', 'Warehouse', 'Quantity', 'UOM', 'Cost price', 'Total']],
+            head: [[{ content: name, colSpan: 8, styles: { halign: 'left', fillColor: [163, 15, 45], textColor: 255 } }],
+                   ['Product', 'Model no', 'Category', 'Warehouse', 'Quantity', 'UOM', 'Cost price', 'Total']],
             body: body,
-            foot: [['Category total', '', '', fmtQty(gq), '', '', fmt(gt)]],
+            foot: [['Category total', '', '', '', fmtQty(gq), '', '', fmt(gt)]],
             styles: { fontSize: 8.5, cellPadding: 4 },
             headStyles: { fillColor: [235, 237, 243], textColor: 40 },
             footStyles: { fillColor: [247, 248, 251], textColor: 20, fontStyle: 'bold' },
-            columnStyles: { 3: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' } },
+            columnStyles: { 4: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' } },
             margin: { left: 40, right: 40 }
         });
         y = doc.lastAutoTable.finalY + 18;
