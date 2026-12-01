@@ -68,6 +68,7 @@ try {
                 p.product_code,
                 p.product_name,
                 p.model_no,
+                cat.category                                 AS category_name,
                 un.unit,
                 l.branch                                     AS wh_name,
                 sup.idtbl_supplier                           AS supplier_id,
@@ -109,9 +110,10 @@ try {
                   $branchCond
                 GROUP BY tbl_grn_idtbl_grn, tbl_product_idtbl_product, tbl_company_branch_idtbl_company_branch
             ) AS st ON st.grn_id = gl.grn_id AND st.pid = gl.pid
-            LEFT JOIN tbl_product         p  ON p.idtbl_product = gl.pid
-            LEFT JOIN tbl_unit            un ON un.idtbl_unit   = p.tbl_unit_idtbl_unit
-            LEFT JOIN tbl_company_branch  l  ON l.idtbl_company_branch = st.loc_id
+            LEFT JOIN tbl_product         p   ON p.idtbl_product = gl.pid
+            LEFT JOIN tbl_category        cat ON cat.idtbl_category = p.tbl_category_idtbl_category
+            LEFT JOIN tbl_unit            un  ON un.idtbl_unit   = p.tbl_unit_idtbl_unit
+            LEFT JOIN tbl_company_branch  l   ON l.idtbl_company_branch = st.loc_id
             $orderSql";
 
     $stmt = $conn->prepare($sql);
