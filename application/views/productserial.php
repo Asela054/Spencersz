@@ -144,6 +144,12 @@ include "include/topnavbar.php";
                 case '7':
                     return badge('secondary', 'Defective');
 
+                case '8':
+                    return '<span class="badge" style="background:#800080;color:#fff;">Asset</span>';
+
+            //  case '8':
+            //     return '<span class="badge" style="background:#800080;color:#fff;">Asset'+(full['asset_code'] ? ' ('+esc(full['asset_code'])+')' : '')+'</span>';
+
                 default:
                     return badge('secondary', 'Unknown Status');
             }
@@ -294,7 +300,7 @@ include "include/topnavbar.php";
                     {
                         "data": null,
                         "orderable": false,
-                        "className": 'text-right',
+                        "className": 'text-right text-nowrap',
                         "render": function(data, type, full) {
                             var button='';
                             if((full['stock_status']||'').toString().trim()=='1'){
@@ -303,7 +309,11 @@ include "include/topnavbar.php";
 
                                 button+='<button data-toggle="tooltip" data-placement="bottom" title="Mark as Display Item" class="btn btn-dark btn-sm btnMark'+hide+'" data-action="Serialdisplay" data-label="Display Item"'+attrs+'><i class="fas fa-tv"></i></button> ';
                                 button+='<button data-toggle="tooltip" data-placement="bottom" title="Mark as Damaged" class="btn btn-danger btn-sm btnMark'+hide+'" data-action="Serialdamaged" data-label="Damaged"'+attrs+'><i class="fas fa-heart-broken"></i></button> ';
-                                button+='<button data-toggle="tooltip" data-placement="bottom" title="Mark as Defective" class="btn btn-secondary btn-sm btnMark'+hide+'" data-action="Serialdefective" data-label="Defective"'+attrs+'><i class="fas fa-tools"></i></button>';
+                                button+='<button data-toggle="tooltip" data-placement="bottom" title="Mark as Defective" class="btn btn-secondary btn-sm btnMark'+hide+'" data-action="Serialdefective" data-label="Defective"'+attrs+'><i class="fas fa-tools"></i></button> ';
+                                button+='<button data-toggle="tooltip" data-placement="bottom" title="Mark as Asset" class="btn btn-sm btnMark'+hide+'" style="background:#800080;color:#fff;" data-action="Serialasset" data-label="Asset"'+attrs+'><i class="fas fa-building"></i></button>';
+
+                                // FUTURE (Asset Registry): replace the line above with this one
+                                // button+='<button data-toggle="tooltip" data-placement="bottom" title="Mark as Asset" class="btn btn-sm btnAsset'+hide+'" style="background:#800080;color:#fff;"'+attrs+'><i class="fas fa-building"></i></button>';
                             }
                             return button;
                         }
@@ -353,6 +363,90 @@ include "include/topnavbar.php";
                 }
             });
         });
+
+        /* =====================================================================
+        FUTURE ENHANCEMENT: Asset Registry pop-up form
+        Uncomment together with the model/controller code and the btnAsset button.
+        ===================================================================== */
+        /*
+        var assetBase='<?php echo base_url() ?>Productserial/';
+
+        $('#tblserial').on('click', '.btnAsset', function() {
+            var id = $(this).attr('id');
+            var serial = $(this).data('serial');
+
+            Swal.fire({ title: 'Loading...', allowOutsideClick: false, didOpen: function(){ Swal.showLoading(); } });
+
+            $.ajax({ type: 'POST', url: assetBase+'Getassetschema', dataType: 'json' })
+            .done(function(schema){ openassetform(id, serial, schema); })
+            .fail(function(xhr){
+                var m = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Could not load asset types from the registry';
+                Swal.fire({ icon: 'error', title: 'Error', text: m });
+            });
+        });
+
+        function openassetform(id, serial, schema){
+            var types = schema.asset_types || schema.types || (schema.data && schema.data.asset_types) || [];
+            function subsof(t){ return t.sub_types || t.subtypes || []; }
+
+            var typeopts = '<option value="">Select</option>';
+            $.each(types, function(i, t){
+                typeopts += '<option value="'+esc(t.code)+'">'+esc(t.code+' - '+(t.name||''))+'</option>';
+            });
+
+            var html =
+                '<div class="text-left">'+
+                '<div class="form-group mb-2"><label class="small font-weight-bold">Asset Type*</label><select id="swType" class="form-control form-control-sm">'+typeopts+'</select></div>'+
+                '<div class="form-group mb-2"><label class="small font-weight-bold">Sub Type*</label><select id="swSub" class="form-control form-control-sm"><option value="">Select type first</option></select></div>'+
+                '<div class="form-group mb-2"><label class="small font-weight-bold">Useful Life (months)*</label><input type="number" id="swLife" class="form-control form-control-sm" min="1" max="600" value="48"></div>'+
+                '<div class="form-group mb-0"><label class="small font-weight-bold">Location</label><input type="text" id="swLoc" class="form-control form-control-sm" maxlength="150"></div>'+
+                '</div>';
+
+            Swal.fire({
+                title: 'Mark as Asset',
+                html: '<div class="small mb-2">Serial <b>'+esc(serial)+'</b> will be marked as an asset and registered in the Asset Registry.</div>'+html,
+                showCancelButton: true,
+                confirmButtonText: 'Mark & Register',
+                showLoaderOnConfirm: true,
+                didOpen: function(){
+                    $('#swType').on('change', function(){
+                        var code = $(this).val(), opts = '<option value="">Select</option>';
+                        $.each(types, function(i, t){
+                            if(t.code == code){
+                                $.each(subsof(t), function(j, s){
+                                    opts += '<option value="'+esc(s.code)+'">'+esc(s.code+' - '+(s.name||''))+'</option>';
+                                });
+                            }
+                        });
+                        $('#swSub').html(opts);
+                    });
+                },
+                preConfirm: function(){
+                    var type = $('#swType').val(), sub = $('#swSub').val(), life = $('#swLife').val(), loc = $('#swLoc').val();
+                    if(!type || !sub){ Swal.showValidationMessage('Select the asset type and sub type'); return false; }
+                    if(!life || life < 1 || life > 600){ Swal.showValidationMessage('Useful life must be 1 - 600 months'); return false; }
+
+                    return $.ajax({
+                        type: 'POST',
+                        url: assetBase+'Serialasset',
+                        data: { serialID: id, assettype: type, assetsubtype: sub, usefullife: life, location: loc },
+                        dataType: 'json'
+                    }).then(function(res){
+                        if(!res.success){ Swal.showValidationMessage(res.message); return false; }
+                        return res;
+                    }).catch(function(){
+                        Swal.showValidationMessage('Request failed');
+                        return false;
+                    });
+                }
+            }).then(function(result){
+                if(result.isConfirmed && result.value){
+                    Swal.fire({ icon: 'success', title: 'Done', text: result.value.message, timer: 2500, showConfirmButton: false });
+                    serialtable.ajax.reload(null, false);
+                }
+            });
+        }
+        */
 
         $('#product').on('change', function() {
             var id = $(this).val();

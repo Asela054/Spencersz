@@ -155,18 +155,6 @@ include "include/topnavbar.php";
                                     <label class="small font-weight-bold text-danger" id="qtylabel"></label>
                                     <input type="text" id="newqty" name="newqty" class="form-control form-control-sm"
                                         required >
-                                    <small class="text-muted">Received qty (paid + free)</small>
-                                </div>
-                                <div class="col">
-                                    <label class="small font-weight-bold text-dark">Free Qty</label>
-                                    <input type="number" id="freeqty" name="freeqty" class="form-control form-control-sm"
-                                        min="0" step="1" value="0">
-                                    <small class="text-muted">Paid qty: <span id="paidqtylabel" class="font-weight-bold">0</span></small>
-                                </div>
-                            </div>
-                            <div class="form-row mb-1">
-                                <div class="col">
-                                    <div id="schemeinfo" class="small text-success font-weight-bold" style="display:none;"></div>
                                 </div>
                             </div>
 
@@ -250,14 +238,13 @@ include "include/topnavbar.php";
                                         <th class="d-none">HideTotal</th>
                                         <th class="text-right">Total</th>
                                         <th class="d-none">PODetailID</th>
-                                        <th class="text-center">Free</th>
-                                        <th class="text-center">Paid Qty</th>
-                                        <th class="text-right">Action</th>
+                                        <th class="text-right" style="width:100px;">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody></tbody>
                             </table>
                         </div>
+                        <small class="text-muted">Optional: use the <i class="fas fa-barcode"></i> button on a product row to add its serial numbers and sale prices now. They are saved together with the GRN.</small>
 
                         <div class="row">
                             <div class="col text-right">
@@ -446,8 +433,6 @@ include "include/topnavbar.php";
                             <tr>
                                 <th>Product</th>
                                 <th class="text-center">Qty</th>
-                                <th class="text-center">Free</th>
-                                <th class="text-center">Paid Qty</th>
                                 <th class="text-center">Uom</th>
                                 <th class="text-right" width="150">Unit Price</th>
                                 <th class="text-right">Discount</th>
@@ -612,6 +597,172 @@ include "include/topnavbar.php";
                 <span class="mr-auto small font-weight-bold">Total labels: <span id="pbtotal">0</span></span>
                 <button type="button" id="btnprintbarcodes" class="btn btn-primary btn-sm">
                     <i class="fas fa-print"></i>&nbsp;Print Barcodes</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== FREE ISSUE ITEMS MODAL ===================== -->
+<div class="modal fade" id="freeissuemodal" data-backdrop="static" data-keyboard="false" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-gift mr-2"></i>Free Issue Items -
+                    <span id="freeissuegrnno"></span></h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="freeissuegrnid">
+                <input type="hidden" id="freeissueratio" value="1">
+
+                <!-- 1. free items given by the supplier -->
+                <div class="card mb-3">
+                    <div class="card-header py-2 font-weight-bold small">1. Free items given by the supplier</div>
+                    <div class="card-body py-2">
+                        <div class="form-row align-items-end">
+                            <div class="col-md-5">
+                                <label class="small font-weight-bold text-dark mb-1">Free Product*</label>
+                                <select class="form-control form-control-sm px-0" id="freeproduct"></select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="small font-weight-bold text-dark mb-1">Qty*</label>
+                                <input type="number" min="0" step="any" class="form-control form-control-sm text-right"
+                                    id="freeitemqty" value="1">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="small font-weight-bold text-dark mb-1">Unit Price</label>
+                                <input type="number" min="0" step="any" class="form-control form-control-sm text-right"
+                                    id="freeitemprice" value="0">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="small font-weight-bold text-dark mb-1">Total</label>
+                                <input type="text" class="form-control form-control-sm text-right font-weight-bold"
+                                    id="freeitemtotal" value="0.00" readonly>
+                            </div>
+                            <div class="col-md-1">
+                                <button type="button" id="btnaddfreeitem" class="btn btn-warning btn-sm btn-block">
+                                    <i class="fas fa-plus"></i> Add</button>
+                            </div>
+                        </div>
+                        <small class="text-danger" id="freeitemmsg"></small>
+
+                        <div class="table-responsive mt-2">
+                            <table class="table table-bordered table-striped table-sm small mb-0" id="tablefreeitems">
+                                <thead>
+                                    <tr>
+                                        <th>Free Product</th>
+                                        <th class="text-center">Qty</th>
+                                        <th class="text-right">Unit Price</th>
+                                        <th class="text-right">Total</th>
+                                        <th width="50"></th>
+                                    </tr>
+                                </thead>
+                                <tbody></tbody>
+                                <tfoot>
+                                    <tr>
+                                        <th colspan="3" class="text-right">Free Items Total</th>
+                                        <th class="text-right" id="freeitemsgrandtotal">0.00</th>
+                                        <th></th>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. GRN products that take the cost of the free items -->
+                <div class="card">
+                    <div class="card-header py-2 font-weight-bold small">2. Tick the GRN products that take the free items cost</div>
+                    <div class="card-body py-2">
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm small" id="tablefreegrn">
+                                <thead>
+                                    <tr>
+                                        <th width="30" class="text-center"><input type="checkbox" id="freecheckall"></th>
+                                        <th>Product</th>
+                                        <th class="text-center">Qty</th>
+                                        <th class="text-right">Unit Price</th>
+                                        <th class="text-right">Line Total</th>
+                                        <th class="text-right">Actual Unit Cost</th>
+                                        <th class="text-right">New Actual Unit Cost</th>
+                                    </tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+
+                        <div class="alert alert-light border small mb-0" id="freeissuesummary">
+                            Add the free items and tick the GRN products to see the new actual cost.
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <span class="mr-auto small text-muted">New Actual Unit Cost is a preview. It is saved to the GRN only when you press Apply.</span>
+                <button type="button" id="btnsavefreeissue" class="btn btn-primary btn-sm">
+                    <i class="fas fa-save"></i>&nbsp;Apply Free Issue</button>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- ================================================================== -->
+
+<!-- ===================== SERIAL NUMBERS WHILE CREATING A GRN ===================== -->
+<div class="modal fade" id="createserialmodal" data-backdrop="static" data-keyboard="false" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-barcode mr-2"></i>Add Serial Numbers -
+                    <span id="csproduct"></span></h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="small mb-2">
+                    Qty: <b id="csqty">0</b> &nbsp;|&nbsp; Serials ready: <b id="cscount">0</b> &nbsp;|&nbsp; Remaining: <b id="csremaining">0</b>
+                </div>
+                <div class="input-group input-group-sm">
+                    <input type="text" class="form-control" id="csserial" placeholder="Scan or type serial, then Enter" autocomplete="off">
+                    <input type="number" min="0" step="any" class="form-control text-right" id="csprice"
+                        style="max-width: 150px;" placeholder="Sale price" autocomplete="off">
+                    <div class="input-group-append">
+                        <button type="button" class="btn btn-warning" id="btnaddcreateserial"><i class="fas fa-plus"></i> Add</button>
+                    </div>
+                </div>
+                <small class="text-danger" id="csmsg"></small>
+                <div id="cslist" class="mt-2"></div>
+            </div>
+            <div class="modal-footer">
+                <span class="mr-auto small text-muted">The serial numbers are saved when you press Create Good Receive Note.</span>
+                <button type="button" id="btnclosecreateserial" class="btn btn-primary btn-sm">
+                    <i class="fas fa-check"></i>&nbsp;Done</button>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- ================================================================================ -->
+
+<!-- Print option modal -->
+<div class="modal fade" id="printgrnmodal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-print mr-2"></i>Print GRN</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body text-center">
+                <input type="hidden" id="printgrnid">
+                <button type="button" id="btnGrnWithHeadings" class="btn btn-primary btn-block mb-2">
+                    <i class="fas fa-file-alt mr-2"></i>With Printed Headings (A4)
+                </button>
+                <button type="button" id="btnGrnWithoutHeadings" class="btn btn-secondary btn-block">
+                    <i class="fas fa-file mr-2"></i>Without Printed Headings
+                </button>
             </div>
         </div>
     </div>
@@ -793,6 +944,17 @@ $(document).ready(function() {
                             '</button>';
                     }
 
+                    // free issue items can only be changed before the GRN is approved
+                    if (full['approvestatus'] == 0) {
+                        button += '<button data-toggle="tooltip" data-placement="bottom" ' +
+                            'title="Free Issue Items" ' +
+                            'class="btn btn-success btn-sm btnFreeIssue mr-1" ' +
+                            'id="' + full['idtbl_grn'] + '" ' +
+                            'grn_no="' + full['grn_no'] + '">' +
+                            '<i class="fas fa-gift"></i>' +
+                            '</button>';
+                    }
+
                     if (editcheck == 1) {
 
                         button += '<div class="btn-group" role="group">';
@@ -812,14 +974,10 @@ $(document).ready(function() {
                         button += '</div>';
                     }
 
-                            button += '<a href="<?php echo base_url() ?>Goodreceive/pdfgrnget/' +
-                            full['idtbl_grn'] +
-                            '" target="_blank" ' +
-                            'data-toggle="tooltip" data-placement="bottom" ' +
-                            'title="Print GRN" ' +
-                            'class="btn btn-danger btn-sm mr-1">' +
-                            '<i class="fas fa-file-pdf mr-2"></i>' +
-                            '</a>';
+                    button += '<button type="button" data-toggle="tooltip" data-placement="bottom" ' +
+                        'title="Print GRN" class="btn btn-danger btn-sm btnPrintGRN mr-1" ' +
+                        'data-id="' + full['idtbl_grn'] + '">' +
+                        '<i class="fas fa-file-pdf"></i></button>';
 
                     button += '<button data-toggle="tooltip" data-placement="bottom" ' +
                         'title="View GRN" ' +
@@ -857,6 +1015,22 @@ $(document).ready(function() {
                 }
             }
         });
+    });
+    $('#dataTable tbody').on('click', '.btnPrintGRN', function () {
+        $('#printgrnid').val($(this).attr('data-id'));
+        $('#printgrnmodal').modal('show');
+    });
+
+    // pre-printed stationery: data only (existing print)
+    $('#btnGrnWithoutHeadings').click(function () {
+        window.open('<?php echo base_url() ?>Goodreceive/pdfgrnget/' + $('#printgrnid').val(), '_blank');
+        $('#printgrnmodal').modal('hide');
+    });
+
+    // A4 plain paper: full form design + data
+    $('#btnGrnWithHeadings').click(function () {
+        window.open('<?php echo base_url() ?>Goodreceive/pdfgrngetHeaded/' + $('#printgrnid').val(), '_blank');
+        $('#printgrnmodal').modal('hide');
     });
     $('#submitBtnVatType').click(function () {
         Swal.fire({
@@ -965,9 +1139,15 @@ $(document).ready(function() {
             }
         });
     });
+
+
+    var viewFreeItems = [];
+    var viewGrnNo = '';
+
     $('#dataTable tbody').on('click', '.btnview', function () {
     	var id = $(this).attr('id');
     	var grnno = $(this).attr('grn_no');
+    	viewGrnNo = grnno;
     	$('#grncode').html(grnno);
     	$('#grnid').val(id);
 
@@ -981,6 +1161,7 @@ $(document).ready(function() {
     		},
     		url: '<?php echo base_url() ?>Goodreceive/Goodreceiveview',
     		success: function (result) {
+                viewFreeItems = result.freeitems || [];
     			$('#viewmodal').modal('show');
     			$('#viewhtml').html(result.html);
     			$('#viewcompanyname').text(result.details.companyname);
@@ -1027,12 +1208,53 @@ $(document).ready(function() {
             denyButtonText: `Reject`
         }).then((result) => {
             if (result.isConfirmed) {
-                var confirmnot = 1;
-                approvejob(confirmnot);
+
+                if (viewFreeItems.length > 0) {
+                    // free items are already saved on this GRN: they are GRN lines and go to stock with it
+                    var list = '<ul class="text-left small mb-0">';
+                    $.each(viewFreeItems, function (i, f) {
+                        list += '<li>' + escapeHtml(f.product_name + (f.product_code ? ' / ' + f.product_code : '')) +
+                            ' &times; ' + parseFloat(f.qty) + '</li>';
+                    });
+                    list += '</ul>';
+
+                    Swal.fire({
+                        icon: 'info',
+                        title: 'Free issue items will go to stock',
+                        html: '<div class="mb-2">These free items are on this GRN and will be added to stock with the GRN products:</div>' + list,
+                        showCancelButton: true,
+                        confirmButtonText: 'Approve GRN'
+                    }).then((r2) => {
+                        if (r2.isConfirmed) { approvejob(1); }
+                    });
+
+                } else {
+                    // no free items saved: ask whether the user forgot to add them
+                    Swal.fire({
+                        icon: 'question',
+                        title: 'Free issue items',
+                        text: 'Does this GRN have any free issue items?',
+                        showDenyButton: true,
+                        showCancelButton: true,
+                        confirmButtonText: 'Yes, add free items',
+                        denyButtonText: 'No, approve GRN'
+                    }).then((r2) => {
+                        if (r2.isConfirmed) {
+                            // close the view modal, open the Free Issue modal; the GRN is approved after Apply
+                            var gid = $('#grnid').val();
+                            $('#viewmodal').one('hidden.bs.modal', function () {
+                                openFreeIssue(gid, viewGrnNo, true);
+                            });
+                            $('#viewmodal').modal('hide');
+                        } else if (r2.isDenied) {
+                            approvejob(1);
+                        }
+                    });
+                }
+
             } else if (result.isDenied) {
-                var confirmnot = 2;
-                approvejob(confirmnot);
-            } 
+                approvejob(2);
+            }
         });
     });
 
@@ -1082,20 +1304,16 @@ $(document).ready(function() {
                     }
 
                     var qtyDisplay = parseFloat(item.qty) || 0;
-                    var freeDisplay = parseFloat(item.free_qty) || 0;
-                    var paidQty = qtyDisplay - freeDisplay;   // only the paid units are charged
                     var uomDisplay = item.unit || '';
                     var discount = parseFloat(item.unit_discount) || 0;
-                    var rowTotal = (parseFloat(item.unitprice) * paidQty) - discount;
+                    var rowTotal = (parseFloat(item.unitprice) * qtyDisplay) - discount;
 
                     var row = '<tr>';
                     row += '<td>' + productName + '</td>';
                     row += '<td class="text-center">' + qtyDisplay + '</td>';
-                    row += '<td class="text-center">' + (freeDisplay > 0 ? '<span class="badge badge-success">Free ' + freeDisplay + '</span>' : '-') + '</td>';
-                    row += '<td class="text-center">' + paidQty + '</td>';
                     row += '<td class="text-center">' + uomDisplay + '</td>';
                     row += '<td class="text-right"><input type="text" class="form-control form-control-sm text-right edit-unitprice" ' +
-                        'data-detailid="' + item.idtbl_grndetail + '" data-qty="' + paidQty +
+                        'data-detailid="' + item.idtbl_grndetail + '" data-qty="' + qtyDisplay +
                         '" data-discount="' + discount + '" value="' + parseFloat(item.unitprice) + '"></td>';
                     row += '<td class="text-right">' + discount.toFixed(2) + '</td>';
                     row += '<td class="text-right row-total">' + rowTotal.toFixed(2) + '</td>';
@@ -1413,6 +1631,144 @@ $(document).ready(function() {
         });
     });
     // =======================================================================
+
+    // ===================== SERIAL NUMBERS WHILE CREATING A GRN =====================
+    // createSerials[lineid] = [ {serial: 'ABC', saleprice: 1500}, ... ]   (kept in the browser until Create GRN is pressed)
+    var createSerials = {};
+    var lineSeq = 0;               // gives every row of the Create GRN list its own id
+    var currentSerialLine = null;  // line open in the serial modal
+
+    function createSerialQty(lineid) {
+        var $tr = $('#tableorder tbody tr[data-lineid="' + lineid + '"]');
+        return Math.floor(parseFloat($tr.attr('data-qty'))) || 0;
+    }
+
+    // true when the serial is already in any line of this GRN
+    function createSerialExists(key) {
+        var found = false;
+        $.each(createSerials, function (id, list) {
+            $.each(list, function (i, s) {
+                if (s.serial.toLowerCase() === key) { found = true; return false; }
+            });
+            if (found) { return false; }
+        });
+        return found;
+    }
+
+    function renderCreateSerials() {
+        var list = createSerials[currentSerialLine] || [];
+        var qty = createSerialQty(currentSerialLine);
+
+        var html = '';
+        $.each(list, function (i, s) {
+            html += '<span class="badge badge-primary mr-1 mb-1 p-2">' + escapeHtml(s.serial) +
+                ' - Rs. ' + formatPrice(s.saleprice) +
+                ' <a href="#" class="text-white ml-1 createserial-remove" data-index="' + i + '">&times;</a></span>';
+        });
+
+        $('#cslist').html(html);
+        $('#csqty').text(qty);
+        $('#cscount').text(list.length);
+        $('#csremaining').text(Math.max(qty - list.length, 0));
+        $('#csserial, #csprice, #btnaddcreateserial').prop('disabled', list.length >= qty);
+    }
+
+    function addCreateSerial() {
+        var $msg = $('#csmsg').text('');
+        var serial = $.trim($('#csserial').val());
+        var priceStr = $.trim($('#csprice').val());
+        var qty = createSerialQty(currentSerialLine);
+
+        if (serial === '') { return; }
+
+        createSerials[currentSerialLine] = createSerials[currentSerialLine] || [];
+
+        if (createSerials[currentSerialLine].length >= qty) {
+            $msg.text('Qty limit reached');
+            return;
+        }
+
+        if (priceStr === '' || isNaN(priceStr) || parseFloat(priceStr) < 0) {
+            $msg.text('Enter a valid sale price');
+            $('#csprice').focus().select();
+            return;
+        }
+
+        if (createSerialExists(serial.toLowerCase())) {
+            $msg.text('"' + serial + '" is already in the list');
+            $('#csserial').select();
+            return;
+        }
+
+        createSerials[currentSerialLine].push({ serial: serial, saleprice: parseFloat(priceStr) });
+        $('#csserial').val('');   // sale price stays filled for the next serial of the same product
+        renderCreateSerials();
+        $('#csserial').focus();
+    }
+
+    // open the serial window of a row
+    $('#tableorder').on('click', '.btnlineserial', function () {
+        var $tr = $(this).closest('tr');
+        currentSerialLine = $tr.attr('data-lineid');
+
+        if (createSerialQty(currentSerialLine) < 1) {
+            Swal.fire({ icon: 'warning', title: 'No qty', text: 'Serial numbers can only be added to a product with a whole qty of 1 or more.' });
+            return;
+        }
+
+        $('#csproduct').text($tr.attr('data-product'));
+        $('#csmsg').text('');
+        $('#csserial').val('');
+        $('#csprice').val('');
+        renderCreateSerials();
+
+        $('#createserialmodal').off('shown.bs.modal').on('shown.bs.modal', function () {
+            $('#csserial').focus();
+        });
+        $('#createserialmodal').modal('show');
+    });
+
+    // closing the second modal must not break scrolling of the Create GRN modal below it
+    $('#createserialmodal').on('hidden.bs.modal', function () {
+        if ($('.modal.show').length > 0) { $('body').addClass('modal-open'); }
+    });
+
+    // scanner Enter: add when the price is filled, otherwise jump to the price
+    $('#csserial').on('keydown', function (e) {
+        if (e.which === 13) {
+            e.preventDefault();
+            if ($.trim($(this).val()) === '') { return; }
+            if ($.trim($('#csprice').val()) === '') { $('#csprice').focus(); } else { addCreateSerial(); }
+        }
+    });
+    $('#csprice').on('keydown', function (e) {
+        if (e.which === 13) {
+            e.preventDefault();
+            if ($.trim($('#csserial').val()) === '') { $('#csserial').focus(); return; }
+            addCreateSerial();
+        }
+    });
+    $('#btnaddcreateserial').on('click', addCreateSerial);
+
+    $('#cslist').on('click', '.createserial-remove', function (e) {
+        e.preventDefault();
+        createSerials[currentSerialLine].splice(parseInt($(this).data('index')), 1);
+        renderCreateSerials();
+        $('#csserial').focus();
+    });
+
+    $('#btnclosecreateserial').on('click', function () {
+        // a serial typed but not added yet: add it first
+        if ($.trim($('#csserial').val()) !== '') {
+            addCreateSerial();
+            if ($.trim($('#csserial').val()) !== '') { return; }   // could not be added, the red message shows why
+        }
+
+        var count = (createSerials[currentSerialLine] || []).length;
+        $('#tableorder tbody tr[data-lineid="' + currentSerialLine + '"] .lineserialcount').text(count > 0 ? '(' + count + ')' : '');
+        $('#createserialmodal').modal('hide');
+    });
+    // ==============================================================================
 
     // ===================== PRODUCT BARCODES (barcode + qty) =====================
     var barcodePending = {};   // barcodePending[detailid] = [ {barcode:'X', qty:3}, ... ]
@@ -1792,6 +2148,335 @@ $(document).ready(function() {
     });
     // ============================================================================
 
+    // ===================== FREE ISSUE ITEMS =====================
+    // Method (same as the free issue calculation PDF):
+    //   factor = amount paid for the ticked GRN products / (list value of the ticked products + list value of the free items)
+    //   actual unit cost = unit price x factor
+    var freeItems = [];            // [ {productid, name, qty, unitprice} ]
+    var freeIssueHadSaved = false; // the GRN already has saved free items
+
+    $('#freeproduct').html('<option></option>').select2({
+        dropdownParent: $('#freeissuemodal'),
+        placeholder: 'Search product',
+        width: '100%',
+        ajax: {
+            url: '<?= base_url("Goodreceive/getFreeProductList") ?>',
+            type: 'post',
+            dataType: 'json',
+            delay: 250,
+            data: function (params) {
+                return { searchTerm: params.term };
+            },
+            processResults: function (response) {
+                return { results: response };
+            },
+            cache: true
+        }
+    });
+
+    function calcFreeLineTotal() {
+        var qty = parseFloat($('#freeitemqty').val()) || 0;
+        var price = parseFloat($('#freeitemprice').val()) || 0;
+        $('#freeitemtotal').val(formatPrice(qty * price));
+    }
+
+    // unit price comes from the product table
+    $('#freeproduct').on('select2:select', function (e) {
+        $('#freeitemprice').val(parseFloat(e.params.data.price) || 0);
+        calcFreeLineTotal();
+        $('#freeitemqty').focus().select();
+    });
+    $('#freeitemqty, #freeitemprice').on('input', calcFreeLineTotal);
+
+    function freeItemsTotal() {
+        var t = 0;
+        $.each(freeItems, function (i, f) { t += Math.round(f.qty * f.unitprice * 100) / 100; });
+        return t;
+    }
+
+    function renderFreeItems() {
+        var tbody = $('#tablefreeitems tbody').empty();
+
+        if (freeItems.length === 0) {
+            tbody.append('<tr><td colspan="5" class="text-center text-muted">No free items added</td></tr>');
+        }
+
+        $.each(freeItems, function (i, f) {
+            var line = Math.round(f.qty * f.unitprice * 100) / 100;
+            tbody.append('<tr><td>' + escapeHtml(f.name) + '</td>' +
+                '<td class="text-center">' + f.qty + '</td>' +
+                '<td class="text-right">' + formatPrice(f.unitprice) + '</td>' +
+                '<td class="text-right">' + formatPrice(line) + '</td>' +
+                '<td class="text-center"><a href="#" class="text-danger freeitem-remove" data-index="' + i + '">' +
+                '<i class="fas fa-trash-alt"></i></a></td></tr>');
+        });
+
+        $('#freeitemsgrandtotal').text(formatPrice(freeItemsTotal()));
+        recalcFreeIssuePreview();
+    }
+
+    // shows the new actual unit cost of every GRN line (preview only, the server works it out again on Apply)
+    function recalcFreeIssuePreview() {
+        var ratio = parseFloat($('#freeissueratio').val()) || 1;
+        var freeTotal = freeItemsTotal();
+        var selList = 0, selNet = 0, selCount = 0;
+
+        $('#tablefreegrn tbody tr').each(function () {
+            var $tr = $(this);
+            if ($tr.find('.free-check').prop('checked')) {
+                selList += (parseFloat($tr.attr('data-qty')) || 0) * (parseFloat($tr.attr('data-unitprice')) || 0);
+                selNet += (parseFloat($tr.attr('data-total')) || 0) * ratio;
+                selCount++;
+            }
+        });
+
+        var factor = null;
+        if (selCount > 0 && freeTotal > 0 && (selList + freeTotal) > 0) {
+            factor = selNet / (selList + freeTotal);
+        }
+
+        $('#tablefreegrn tbody tr').each(function () {
+            var $tr = $(this);
+            var qty = parseFloat($tr.attr('data-qty')) || 0;
+            var up = parseFloat($tr.attr('data-unitprice')) || 0;
+            var total = parseFloat($tr.attr('data-total')) || 0;
+            var val;
+            var $cell = $tr.find('.new-cost');
+
+            if (factor !== null && $tr.find('.free-check').prop('checked')) {
+                val = up * factor;
+                $cell.addClass('text-success font-weight-bold');
+            } else {
+                val = qty > 0 ? (total * ratio) / qty : up;
+                $cell.removeClass('text-success font-weight-bold');
+            }
+            $cell.text(formatPrice(val));
+        });
+
+        if (factor !== null) {
+            $('#freeissuesummary').html(
+                'Paid for ticked products: <b>Rs. ' + formatPrice(selNet) + '</b> &nbsp;|&nbsp; ' +
+                'List value of ticked products: <b>Rs. ' + formatPrice(selList) + '</b> &nbsp;|&nbsp; ' +
+                'Free items list value: <b>Rs. ' + formatPrice(freeTotal) + '</b><br>' +
+                'Factor = ' + formatPrice(selNet) + ' &divide; (' + formatPrice(selList) + ' + ' + formatPrice(freeTotal) + ') = ' +
+                '<b>' + factor.toFixed(6) + '</b> (effective discount ' + ((1 - factor) * 100).toFixed(2) + '%)'
+            );
+        } else {
+            $('#freeissuesummary').text('Add the free items and tick the GRN products to see the new actual cost.');
+        }
+    }
+
+    $('#btnaddfreeitem').on('click', function () {
+        var $msg = $('#freeitemmsg').text('');
+        var productID = $('#freeproduct').val();
+        var sel = $('#freeproduct').select2('data');
+        var qty = parseFloat($('#freeitemqty').val());
+        var price = parseFloat($('#freeitemprice').val());
+
+        if (!productID || !sel || !sel[0]) { $msg.text('Select the free product'); return; }
+        if (isNaN(qty) || qty <= 0) { $msg.text('Enter a valid qty'); $('#freeitemqty').focus().select(); return; }
+        if (isNaN(price) || price < 0) { $msg.text('Enter a valid unit price'); $('#freeitemprice').focus().select(); return; }
+
+        freeItems.push({ productid: productID, name: sel[0].text, qty: qty, unitprice: price });
+
+        $('#freeproduct').val(null).trigger('change');
+        $('#freeitemqty').val(1);
+        $('#freeitemprice').val(0);
+        $('#freeitemtotal').val('0.00');
+        renderFreeItems();
+    });
+
+    $(document).on('click', '.freeitem-remove', function (e) {
+        e.preventDefault();
+        freeItems.splice(parseInt($(this).data('index')), 1);
+        renderFreeItems();
+    });
+
+    $('#freecheckall').on('change', function () {
+        $('#tablefreegrn .free-check').prop('checked', $(this).prop('checked'));
+        recalcFreeIssuePreview();
+    });
+    $(document).on('change', '#tablefreegrn .free-check', function () {
+        var all = $('#tablefreegrn .free-check').length;
+        var ticked = $('#tablefreegrn .free-check:checked').length;
+        $('#freecheckall').prop('checked', all > 0 && all === ticked);
+        recalcFreeIssuePreview();
+    });
+
+    var approveAfterFree = false;   // true when the Free Issue modal was opened from the Approve button
+
+    // opens the Free Issue modal for a GRN (approveMode = approve the GRN right after Apply)
+    function openFreeIssue(id, grnno, approveMode) {
+        $('#freeissuegrnid').val(id);
+        $('#freeissuegrnno').text(grnno);
+        approveAfterFree = !!approveMode;
+
+        $('#btnsavefreeissue').html(approveMode
+            ? '<i class="fas fa-save"></i>&nbsp;Apply Free Issue &amp; Approve GRN'
+            : '<i class="fas fa-save"></i>&nbsp;Apply Free Issue');
+
+        freeItems = [];
+        freeIssueHadSaved = false;
+
+        $.ajax({
+            type: "POST",
+            dataType: "json",
+            data: { recordID: id },
+            url: '<?php echo base_url() ?>Goodreceive/Getgrnfreeissue',
+            success: function (obj) {
+                $('#freeissueratio').val(obj.ratio);
+
+                $.each(obj.freeitems, function (i, f) {
+                    freeItems.push({
+                        productid: f.productid,
+                        name: f.product_name + (f.product_code ? ' / ' + f.product_code : ''),
+                        qty: parseFloat(f.qty),
+                        unitprice: parseFloat(f.unitprice)
+                    });
+                });
+                freeIssueHadSaved = freeItems.length > 0;
+
+                var tbody = $('#tablefreegrn tbody').empty();
+                var allTicked = obj.lines.length > 0;
+
+                $.each(obj.lines, function (i, item) {
+                    var qty = parseFloat(item.qty) || 0;
+                    var productName = item.product_name + (item.product_code ? ' / ' + item.product_code : '');
+                    var ticked = (item.free_issue == 1);
+                    if (!ticked) { allTicked = false; }
+
+                    var row = '<tr data-detailid="' + item.idtbl_grndetail + '" data-qty="' + qty + '" ' +
+                        'data-unitprice="' + (parseFloat(item.unitprice) || 0) + '" ' +
+                        'data-total="' + (parseFloat(item.total) || 0) + '">';
+                    row += '<td class="text-center"><input type="checkbox" class="free-check" ' + (ticked ? 'checked' : '') + '></td>';
+                    row += '<td>' + escapeHtml(productName) + '</td>';
+                    row += '<td class="text-center">' + qty + '</td>';
+                    row += '<td class="text-right">' + formatPrice(item.unitprice) + '</td>';
+                    row += '<td class="text-right">' + formatPrice(item.total) + '</td>';
+                    row += '<td class="text-right">' + formatPrice(item.actualcostunitprice) + '</td>';
+                    row += '<td class="text-right new-cost"></td>';
+                    row += '</tr>';
+
+                    tbody.append(row);
+                });
+
+                if (obj.lines.length === 0) {
+                    tbody.append('<tr><td colspan="7" class="text-center">No products found in this GRN</td></tr>');
+                }
+
+                $('#freecheckall').prop('checked', allTicked);
+                $('#freeproduct').val(null).trigger('change');
+                $('#freeitemqty').val(1);
+                $('#freeitemprice').val(0);
+                $('#freeitemtotal').val('0.00');
+                $('#freeitemmsg').text('');
+                renderFreeItems();
+
+                $('#freeissuemodal').modal('show');
+            }
+        });
+    }
+
+    // closing the modal without applying cancels the "approve after" mode
+    $('#freeissuemodal').on('hidden.bs.modal', function () {
+        approveAfterFree = false;
+    });
+
+    $('#dataTable tbody').on('click', '.btnFreeIssue', function () {
+        openFreeIssue($(this).attr('id'), $(this).attr('grn_no'), false);
+    });
+
+    function saveFreeIssue() {
+        var detailIds = [];
+        $('#tablefreegrn .free-check:checked').each(function () {
+            detailIds.push($(this).closest('tr').attr('data-detailid'));
+        });
+
+        var items = $.map(freeItems, function (f) {
+            return { productid: f.productid, qty: f.qty, unitprice: f.unitprice };
+        });
+
+        Swal.fire({
+            title: '',
+            html: '<div class="div-spinner"><div class="custom-loader"></div></div>',
+            allowOutsideClick: false,
+            showConfirmButton: false,
+            backdrop: "rgba(255, 255, 255, 0.5)",
+            customClass: { popup: "fullscreen-swal" },
+            didOpen: () => {
+                document.body.style.overflow = "hidden";
+
+                $.ajax({
+                    type: "POST",
+                    data: {
+                        grnID: $('#freeissuegrnid').val(),
+                        freeItems: JSON.stringify(items),
+                        detailIds: JSON.stringify(detailIds)
+                    },
+                    url: '<?php echo base_url() ?>Goodreceive/Goodreceivefreeissuesave',
+                    success: function (result) {
+                        Swal.close();
+                        document.body.style.overflow = 'auto';
+
+                        var obj = JSON.parse(result);
+                        var act = JSON.parse(obj.action);
+
+                        if (obj.status == 1) {
+                            var doApprove = approveAfterFree;
+                            approveAfterFree = false;
+                            $('#freeissuemodal').modal('hide');
+
+                            if (doApprove) {
+                                // free items are saved as GRN lines, now approve: every line goes to stock
+                                $('#grnid').val($('#freeissuegrnid').val());
+                                approvejob(1);
+                            } else {
+                                Swal.fire({ icon: 'success', title: act.message, showConfirmButton: false, timer: 2500 });
+                            }
+                        } else {
+                            Swal.fire({ icon: 'error', title: 'Could not save', html: act.message });
+                        }
+                    },
+                    error: function () {
+                        Swal.close();
+                        document.body.style.overflow = 'auto';
+                        Swal.fire({ icon: 'error', title: 'Error', text: 'Something went wrong. Please try again later.' });
+                    }
+                });
+            }
+        });
+    }
+
+    $('#btnsavefreeissue').click(function () {
+        var ticked = $('#tablefreegrn .free-check:checked').length;
+
+        if (freeItems.length === 0 && !freeIssueHadSaved) {
+            Swal.fire({ icon: 'warning', title: 'Nothing to apply', text: 'Please add at least one free item.' });
+            return;
+        }
+
+        if (freeItems.length > 0 && ticked === 0) {
+            Swal.fire({ icon: 'warning', title: 'Tick the GRN products', text: 'Tick at least one GRN product to take the free items cost.' });
+            return;
+        }
+
+        if (freeItems.length === 0 && freeIssueHadSaved) {
+            Swal.fire({
+                title: 'Remove the free issue from this GRN?',
+                text: 'The free item lines will be removed and the actual unit cost of all products will go back to normal.',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'Remove'
+            }).then((result) => {
+                if (result.isConfirmed) { saveFreeIssue(); }
+            });
+            return;
+        }
+
+        saveFreeIssue();
+    });
+    // ============================================================
+
     $(document).on('input', '.edit-unitprice', function () {
         var row = $(this).closest('tr');
         var unitprice = parseFloat($(this).val()) || 0;
@@ -1904,46 +2589,6 @@ $(document).ready(function() {
         });
     });
 
-    // ===================== FREE ITEM SCHEME =====================
-    // grnSchemes = [ {buy_qty: 11, free_qty: 1}, {buy_qty: 22, free_qty: 2} ] for the selected product
-    var grnSchemes = [];
-
-    // Pack size = buy + free (11 + 1 = 12). Biggest pack first, then the remainder with smaller ones.
-    // 12 received -> 1 free, 24 -> 2 free, 15 -> 1 free. Same logic as Calculatefreeqty() in Goodreceiveinfo.
-    function calcFreeQty(receivedQty, schemes) {
-        var tiers = [];
-        $.each(schemes || [], function (i, s) {
-            var buy = parseFloat(s.buy_qty) || 0, free = parseFloat(s.free_qty) || 0;
-            if (buy > 0 && free > 0) { tiers.push({ pack: buy + free, free: free }); }
-        });
-        tiers.sort(function (a, b) { return b.pack - a.pack; });
-
-        var remaining = Math.floor(receivedQty) || 0, freeTotal = 0;
-        $.each(tiers, function (i, t) {
-            var packs = Math.floor(remaining / t.pack);
-            freeTotal += packs * t.free;
-            remaining -= packs * t.pack;
-        });
-        return freeTotal;
-    }
-
-    function updatePaidLabel() {
-        var qty = parseFloat($('#newqty').val()) || 0;
-        var free = parseFloat($('#freeqty').val()) || 0;
-        $('#paidqtylabel').text(Math.max(qty - free, 0));
-    }
-
-    // fills the free qty from the scheme; the user can still change it to match the supplier invoice
-    function updateFreeQty() {
-        var qty = parseFloat($('#newqty').val()) || 0;
-        $('#freeqty').val(grnSchemes.length > 0 ? calcFreeQty(qty, grnSchemes) : 0);
-        updatePaidLabel();
-    }
-
-    $('#newqty').on('input', updateFreeQty);
-    $('#freeqty').on('input', updatePaidLabel);
-    // ============================================================
-
     $("#formsubmit").click(function() {
         if (!$("#createorderform")[0].checkValidity()) {
             $("#submitBtn").click();
@@ -1958,29 +2603,22 @@ $(document).ready(function() {
             var uom = $("#uom option:selected").text();
             var porderdetailsid = parseFloat($('#porderdetailsid').val());
 
-            // free items: newqty = received qty, only the paid qty is charged
-            var freeqty = Number($.trim($('#freeqty').val()) || 0);
             if (isNaN(newqty) || newqty <= 0) {
                 Swal.fire({ icon: 'warning', title: 'Invalid qty', text: 'Please enter the received qty.' });
                 return;
             }
-            if (isNaN(freeqty) || freeqty < 0 || Math.floor(freeqty) !== freeqty) {
-                Swal.fire({ icon: 'warning', title: 'Invalid free qty', text: 'Free qty must be a whole number, 0 or more.' });
-                return;
-            }
-            if (freeqty > newqty) {
-                Swal.fire({ icon: 'warning', title: 'Invalid free qty', text: 'Free qty cannot be more than the received qty.' });
-                return;
-            }
-            var paidqty = newqty - freeqty;
 
-            var newtotal = (unitprice * paidqty) - discount;
+            var newtotal = (unitprice * newqty) - discount;
             var newprice = 0;
 
             var total = parseFloat(newtotal);
             var showtotal = addCommas(parseFloat(total).toFixed(2));
 
-            $('#tableorder > tbody:last').append('<tr class="pointer"><td>' + product + '</td><td>' +
+            lineSeq++;
+            var lineid = 'L' + lineSeq;   // id of this row, its serial numbers are kept under it
+
+            $('#tableorder > tbody:last').append('<tr class="pointer" data-lineid="' + lineid + '" data-qty="' + newqty +
+                '" data-product="' + escapeHtml(product) + '"><td>' + product + '</td><td>' +
                 comment + '</td><td class="d-none">' + productID +
                 '</td><td class="text-center">' + unitprice + '</td><td class="text-center">' +
                 newqty +
@@ -1990,9 +2628,13 @@ $(document).ready(function() {
                 '</td><td class="total d-none">' + total + '</td><td class="text-right">' +
                 showtotal +
                 '</td><td name="inquerydetailsid" class="d-none">' + porderdetailsid +
-                '</td><td class="text-center">' + freeqty +
-                '</td><td class="text-center">' + paidqty +
-                '</td><td><button type="button" onclick= "productDelete(this);" id="btnDeleterow" class=" btn btn-danger btn-sm float-right"><i class="fas fa-trash-alt"></i></button></td> </tr>'
+                '</td><td class="text-right text-nowrap">' +
+                '<div class="d-flex justify-content-end" style="gap:8px;">' +
+                '<button type="button" class="btn btn-secondary btn-sm btnlineserial" title="Add Serial Numbers">' +
+                '<i class="fas fa-barcode"></i><span class="lineserialcount ml-1"></span></button>' +
+                '<button type="button" onclick= "productDelete(this);" id="btnDeleterow" class="btn btn-danger btn-sm" title="Remove">' +
+                '<i class="fas fa-trash-alt"></i></button>' +
+                '</div></td></tr>'
             );
 
             $('#product').val('').trigger('change');
@@ -2001,10 +2643,6 @@ $(document).ready(function() {
             $('#comment').val('');
             $('#unitdiscount').val('0');
             $('#newqty').val('');
-            grnSchemes = [];
-            $('#freeqty').val('0');
-            $('#paidqtylabel').text('0');
-            $('#schemeinfo').hide().text('');
             $('#qtylabel').text('0');
             $('#porder').prop('readonly', true).css('pointer-events', 'none');
 
@@ -2039,9 +2677,15 @@ $(document).ready(function() {
         }
     });
 
-    $('#tableorder').on('click', 'tr', function () {
+    $('#tableorder').on('click', 'tr', function (e) {
+    	// the Serial button of a row must not start the "remove this product" question
+    	if ($(e.target).closest('.btnlineserial').length) { return; }
+
     	var r = confirm("Are you sure you want to remove this product?");
     	if (r == true) {
+    		var removedLine = $(this).attr('data-lineid');
+    		if (removedLine) { delete createSerials[removedLine]; }   // its serial numbers go with it
+
     		$(this).closest('tr').remove();
 
     		var sum = 0;
@@ -2088,6 +2732,8 @@ $(document).ready(function() {
                 $(this).find('td').each(function(col_idx) {
                     item["col_" + (col_idx + 1)] = $(this).text();
                 });
+                // serial numbers typed for this row (saved by the server together with the GRN)
+                item["serials"] = JSON.stringify(createSerials[$(this).attr('data-lineid')] || []);
                 jsonObj.push(item);
             });
 
@@ -2316,18 +2962,6 @@ $(document).ready(function() {
                     $('#uom').val(obj.uom || '');
                     $('#unitprice').val(obj.unitprice || '');
                     $('#porderdetailsid').val(obj.detailsid || '');
-
-                    // free item scheme of this product
-                    grnSchemes = obj.schemes || [];
-                    if (grnSchemes.length > 0) {
-                        var txt = $.map(grnSchemes, function (s) {
-                            return 'Buy ' + parseFloat(s.buy_qty) + ' get ' + parseFloat(s.free_qty) + ' free';
-                        }).join(', ');
-                        $('#schemeinfo').html('<i class="fas fa-gift mr-1"></i>Free item scheme: ' + escapeHtml(txt)).show();
-                    } else {
-                        $('#schemeinfo').hide().text('');
-                    }
-                    updateFreeQty();
 
                 } catch (e) {
                     console.error("Error parsing response:", e);
@@ -2561,48 +3195,56 @@ function approvejob(confirmnot){
 }
 
 function checkjob(confirmnot){
+    // spinner first, then the request (the request does not wait for the dialog callback)
     Swal.fire({
         title: '',
         html: '<div class="div-spinner"><div class="custom-loader"></div></div>',
         allowOutsideClick: false,
+        allowEscapeKey: false,
         showConfirmButton: false,
-        backdrop: `
-            rgba(255, 255, 255, 0.5) 
-        `,
+        backdrop: 'rgba(255, 255, 255, 0.5)',
         customClass: {
             popup: 'fullscreen-swal'
-        },
-        didOpen: () => {
-            document.body.style.overflow = 'hidden';
+        }
+    });
+    document.body.style.overflow = 'hidden';
 
-            $.ajax({
-                type: "POST",
-                data: {
-                    requestid: $('#grnid').val(),
-                    confirmnot: confirmnot
-                },
-                url: '<?php echo base_url() ?>Goodreceive/Goodreceivecheckstatus',
-                success: function(result) {
-                    Swal.close();
-                    document.body.style.overflow = 'auto';
-                    var obj = JSON.parse(result);
-                    if(obj.status==1){
-                        actionreload(obj.action);
-                    }
-                    else{
-                        action(obj.action);
-                    }
-                },
-                error: function(error) {
-                    Swal.close();
-                    document.body.style.overflow = 'auto';
-                    
-                    Swal.fire({
-                        icon: 'error',
-                        title: 'Error',
-                        text: 'Something went wrong. Please try again later.'
-                    });
-                }
+    $.ajax({
+        type: "POST",
+        data: {
+            requestid: $('#grnid').val(),
+            confirmnot: confirmnot
+        },
+        url: '<?php echo base_url() ?>Goodreceive/Goodreceivecheckstatus',
+        success: function(result) {
+            Swal.close();
+            document.body.style.overflow = 'auto';
+
+            var obj;
+            try {
+                obj = (typeof result === 'string') ? JSON.parse(result) : result;
+            } catch (e) {
+                console.error('Check response is not valid JSON:', result);
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Unexpected response from the server.' });
+                return;
+            }
+
+            if(obj.status==1){
+                actionreload(obj.action);
+            }
+            else{
+                action(obj.action);
+            }
+        },
+        error: function(xhr) {
+            Swal.close();
+            document.body.style.overflow = 'auto';
+            console.error('Check request failed:', xhr.status, xhr.responseText);
+
+            Swal.fire({
+                icon: 'error',
+                title: 'Error',
+                text: 'Something went wrong. Please try again later.'
             });
         }
     });

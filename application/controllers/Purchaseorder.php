@@ -81,6 +81,11 @@ class Purchaseorder extends CI_Controller {
         $this->PorderPrintinfo->Printinvoice($x);
     }
 
+    public function PrintinvoiceHeaded($x){
+        $this->load->model('PorderPrintinfo');
+        $this->PorderPrintinfo->PrintinvoiceHeaded($x);
+    }
+
     public function GetProductSuppliers(){
         $this->load->model('Purchaseorderinfo');
         $this->Purchaseorderinfo->GetProductSuppliers();
