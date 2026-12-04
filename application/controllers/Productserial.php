@@ -34,4 +34,17 @@ class Productserial extends CI_Controller {
 		$this->load->model('Productserialinfo');
 		$this->Productserialinfo->Serialdefective();
 	}
+
+	public function Serialasset(){
+		$this->load->model('Productserialinfo');
+		$this->Productserialinfo->Serialasset();
+	}
+
+	// FUTURE: Asset Registry - loads asset types from the registry
+	/*
+	public function Getassetschema(){
+		$this->load->model('Productserialinfo');
+		$this->Productserialinfo->Getassetschema();
+	}
+	*/
 }

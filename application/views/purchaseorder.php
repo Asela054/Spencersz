@@ -386,6 +386,28 @@ include "include/topnavbar.php";
 	</div>
 </div>
 
+<!-- Print option modal -->
+<div class="modal fade" id="printpomodal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-print mr-2"></i>Print Purchase Order</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body text-center">
+                <input type="hidden" id="printpoid">
+                <button type="button" id="btnPrintWithHeadings" class="btn btn-primary btn-block mb-2">
+                    <i class="fas fa-file-alt mr-2"></i>With Printed Headings (A4)
+                </button>
+                <button type="button" id="btnPrintWithoutHeadings" class="btn btn-secondary btn-block">
+                    <i class="fas fa-file mr-2"></i>Without Printed Headings
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 <?php include "include/footerscripts.php"; ?>
 
 <script>
@@ -558,13 +580,11 @@ $(document).ready(function() {
                     }
                     button += '" id="' + full['idtbl_porder'] + '"><i class="fas fa-pen"></i></button>';
 
-                    button += '<a href="<?php echo base_url() ?>Purchaseorder/Printinvoice/' +
-                        full['idtbl_porder'] +
-                        '" target="_blank" data-toggle="tooltip" data-placement="bottom" title="Print PO" class="btn btn-danger btn-sm mr-1 ';
+                    button += '<button type="button" data-toggle="tooltip" data-placement="bottom" title="Print PO" class="btn btn-danger btn-sm mr-1 btnPrintPO ';
                     if (editcheck != 1 || full['confirmstatus'] != 1) {
                         button += 'd-none';
                     }
-                    button += '"><i class="fas fa-file-pdf"></i></a>';
+                    button += '" data-id="' + full['idtbl_porder'] + '"><i class="fas fa-file-pdf"></i></button>';
 
                     button += '<button data-toggle="tooltip" data-placement="bottom" title="View PO" class="btn btn-dark btn-sm btnview mr-1" id="' + full[
                             'idtbl_porder'] + '" porder_no="' + full[
@@ -745,6 +765,23 @@ $(document).ready(function() {
                 $('#viewbranchname').text(obj.branchname);
             }
         });
+    });
+
+    $('#dataTable tbody').on('click', '.btnPrintPO', function () {
+        $('#printpoid').val($(this).attr('data-id'));
+        $('#printpomodal').modal('show');
+    });
+
+    // pre-printed stationery: data only (existing print)
+    $('#btnPrintWithoutHeadings').click(function () {
+        window.open('<?php echo base_url() ?>Purchaseorder/Printinvoice/' + $('#printpoid').val(), '_blank');
+        $('#printpomodal').modal('hide');
+    });
+
+    // A4 plain paper: full form design + data
+    $('#btnPrintWithHeadings').click(function () {
+        window.open('<?php echo base_url() ?>Purchaseorder/PrintinvoiceHeaded/' + $('#printpoid').val(), '_blank');
+        $('#printpomodal').modal('hide');
     });
 
     $('#btnapprovereject').click(function(){

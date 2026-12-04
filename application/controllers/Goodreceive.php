@@ -120,9 +120,15 @@ class Goodreceive extends CI_Controller {
 		$this->load->model('Goodreceiveinfo');
 		$result=$this->Goodreceiveinfo->Goodreceiveeditupdate();
 	}
+	// GRN on pre-printed stationery (without printed headings)
 	public function pdfgrnget($x) {
         $this->load->model('PdfGRNinfo');
         $this->PdfGRNinfo->pdfgrnget($x);
+    }
+	// GRN on plain A4 (with printed headings)
+	public function pdfgrngetHeaded($x) {
+        $this->load->model('PdfGRNinfo');
+        $this->PdfGRNinfo->pdfgrngetHeaded($x);
     }
 	public function Getgrnserials(){
 		$this->load->model('Goodreceiveinfo');
@@ -143,5 +149,39 @@ class Goodreceive extends CI_Controller {
 	public function Getgrnprintbarcodes(){
 		$this->load->model('Goodreceiveinfo');
 		$result=$this->Goodreceiveinfo->Getgrnprintbarcodes();
+	}
+
+	// ===================== FREE ISSUE ITEMS =====================
+	// select2 search of the product master for the free item form (unit price comes from tbl_product.cost_price)
+	public function getFreeProductList() {
+		$this->load->model('Goodreceiveinfo');
+
+		$searchTerm = $this->input->post('searchTerm');
+		$result = $this->Goodreceiveinfo->Getfreeproducts($searchTerm);
+
+		$data = array();
+
+		if ($result && $result->num_rows() > 0) {
+			foreach ($result->result() as $row) {
+				$text = $row->product_name;
+				if (!empty($row->product_code)) {
+					$text .= ' / ' . $row->product_code;
+				}
+				$data[] = array(
+					"id" => $row->idtbl_product,
+					"text" => $text,
+					"price" => floatval($row->cost_price)
+				);
+			}
+		}
+		echo json_encode($data);
+	}
+	public function Getgrnfreeissue(){
+		$this->load->model('Goodreceiveinfo');
+		$result=$this->Goodreceiveinfo->Getgrnfreeissue();
+	}
+	public function Goodreceivefreeissuesave(){
+		$this->load->model('Goodreceiveinfo');
+		$result=$this->Goodreceiveinfo->Goodreceivefreeissuesave();
 	}
 }

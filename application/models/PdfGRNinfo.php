@@ -413,6 +413,284 @@ class PdfGRNinfo extends CI_Model {
         $this->pdf->stream($this->lq_filename('Good Receive Voucher - ' . $recordID) . '.pdf', array("Attachment" => 0));
     }
 
+    /* =====================================================================
+       A4 GOODS RECEIVED NOTE WITH PRINTED HEADINGS (plain A4 paper)
+       Draws the form design (logo, boxes, black heading bar, sign boxes) + the data.
+       Every element has a fixed position in pt (page = 595 x 842), so nothing
+       can flow onto a second page.
+       Logo: images/favicon.jpeg (relative to the folder that holds index.php)
+       ===================================================================== */
+    private $hdCompany = array(
+        'name1' => 'SPENCERSZ',
+        'name2' => 'LANKA (PVT) LTD',
+        'reg'   => 'Reg. No. PV-106264',
+        'addr'  => '295, Negombo Road, Wattala, Sri Lanka.',
+        'tel'   => 'Tel: 011 4477491 | Showroom: 011 4477490'
+    );
+    private $hdLogo        = 'images/favicon.jpeg';
+
+    private $hdX           = 28;     // left margin
+    private $hdW           = 539;    // content width
+    // order: Stock Code | Model No. | Description | Qty. | Unit Price | Total   (= 539)
+    private $hdColW        = array(64, 54, 209, 44, 68, 100);
+    private $hdColAl       = array('left', 'left', 'left', 'center', 'right', 'right');
+    private $hdColHd       = array('Stock Code', 'Model No.', 'Description', 'Qty.', 'Unit Price', 'Total');
+    private $hdRowsPerPage = 16;
+    private $hdRowH        = 25;     // pt, 2 text lines fit
+    private $hdHeadY       = 224;    // black heading bar
+    private $hdBodyY       = 248;    // items body box top
+    private $hdTotH        = 40;     // Sub Total / Discount / continued lines at the bottom of the body box
+    private $hdWideY       = 694;    // Remarks + Total box
+    private $hdWideH       = 26;
+
+    // absolutely positioned block (pt)
+    private function hd_at($x, $y, $w, $h, $html, $style = ''){
+        return '<div style="position:absolute;left:' . $x . 'pt;top:' . $y . 'pt;width:' . $w . 'pt;height:' . $h . 'pt;overflow:hidden;' . $style . '">' . $html . '</div>';
+    }
+
+    // rounded outline box (border is added to the size by Dompdf, so 2 is taken off)
+    private function hd_box($x, $y, $w, $h){
+        return $this->hd_at($x, $y, $w - 2, $h - 2, '', 'border:1px solid #222;border-radius:6px;');
+    }
+
+    private function hd_vline($x, $y, $h){
+        return '<div style="position:absolute;left:' . $x . 'pt;top:' . $y . 'pt;width:0;height:' . $h . 'pt;border-left:1px solid #222;"></div>';
+    }
+
+    private function hd_hline($x, $y, $w){
+        return '<div style="position:absolute;left:' . $x . 'pt;top:' . $y . 'pt;width:' . $w . 'pt;height:0;border-top:1px solid #222;"></div>';
+    }
+
+    // same data as pdfgrnget()
+    private function grn_query($recordID){
+        $this->db->select("
+            *,
+            COALESCE(tbl_grn.idtbl_grn, 0) AS idtbl_grn,
+            COALESCE(tbl_grn.subtotalcost, 0) AS grn_subtotal,
+            COALESCE(tbl_grn.totalcost, 0) AS grn_total,
+            COALESCE(tbl_grn.vatamountcost, 0) AS vatamount,
+            COALESCE(tbl_grn.discount, 0) AS discount,
+            COALESCE(tbl_grn.remark, '') AS remark,
+            COALESCE(tbl_grndetail.qty, 0) AS qty,
+            COALESCE(tbl_grndetail.free_qty, 0) AS free_qty,
+            COALESCE(tbl_grndetail.costunitprice, 0) AS costunitprice,
+            COALESCE(tbl_category.idtbl_category, 0) AS idtbl_category,
+            COALESCE(tbl_grndetail.comment, '') AS comment,
+            tbl_grndetail.tbl_product_idtbl_product AS grn_product_id
+        ", false);
+        $this->db->from('tbl_grn');
+        $this->db->join('tbl_grndetail', 'tbl_grn.idtbl_grn = tbl_grndetail.tbl_grn_idtbl_grn', 'left');
+        $this->db->join('tbl_product', 'tbl_grndetail.tbl_product_idtbl_product = tbl_product.idtbl_product', 'left');
+        $this->db->join('tbl_supplier', 'tbl_grn.tbl_supplier_idtbl_supplier = tbl_supplier.idtbl_supplier', 'left');
+        $this->db->join('tbl_category', 'tbl_product.tbl_category_idtbl_category = tbl_category.idtbl_category', 'left');
+        $this->db->join('tbl_unit', 'tbl_product.tbl_unit_idtbl_unit = tbl_unit.idtbl_unit', 'left');
+        $this->db->join('tbl_porder', 'tbl_grn.tbl_porder_idtbl_porder = tbl_porder.idtbl_porder', 'left');
+        $this->db->where('tbl_grn.idtbl_grn', $recordID);
+        return $this->db->get();
+    }
+
+    public function pdfgrngetHeaded($x){
+        $recordID = $x;
+        $query = $this->grn_query($recordID);
+
+        if ($query->num_rows() == 0) {
+            show_404();
+            return;
+        }
+
+        $q = $query->row();
+
+        $remark       = trim((string)$q->remark);
+        $grn_total    = (float)$q->grn_total;
+        $grn_discount = (float)$q->discount;
+        $grn_gross    = (float)$q->grn_subtotal + $grn_discount;   // Sub Total - Discount = Total
+
+        $this->db->select('tbl_company.company AS companyname, tbl_company.address1 AS companyaddress, tbl_company.mobile AS companymobile, tbl_company.phone companyphone, tbl_company.email AS companyemail, tbl_company_branch.branch AS branchname');
+        $this->db->from('tbl_grn');
+        $this->db->join('tbl_company', 'tbl_company.idtbl_company = tbl_grn.tbl_company_idtbl_company', 'left');
+        $this->db->join('tbl_company_branch', 'tbl_company_branch.idtbl_company_branch = tbl_grn.tbl_company_branch_idtbl_company_branch', 'left');
+        $this->db->where('tbl_grn.idtbl_grn', $recordID);
+        $co = $this->db->get()->row();
+
+        $grnNo        = $q->grn_no;
+        $supplierAddr = array($q->delivery_address_line1, $q->delivery_address_line2, $q->delivery_city, $q->delivery_state);
+        $receivedAt   = (trim((string)$co->branchname) !== '') ? $co->branchname : $co->companyname;
+
+        // left box: supplier
+        $leftBox  = $this->lq_e('Received from :') . '<br><b>' . $this->lq_e($q->suppliername) . '</b>';
+        $addrHtml = $this->lq_lines($supplierAddr);
+        if ($addrHtml !== '') { $leftBox .= '<br>' . $addrHtml; }
+
+        // right box: GRN details
+        $details = array(
+            array('GRN Date',    $q->grndate),
+            array('Invoice No',  $q->invoicenum),
+            array('Batch No',    $q->batchno),
+            array('Received at', $receivedAt)
+        );
+
+        $c   = $this->hdCompany;
+        $X   = $this->hdX;
+        $W   = $this->hdW;
+        $red = 'color:#e11d2e;';
+
+        $pages = array_chunk($query->result(), $this->hdRowsPerPage);
+        if (empty($pages)) { $pages = array(array()); }
+        $totalPages = count($pages);
+        $body = '';
+
+        // logo
+        $logoFile = FCPATH . $this->hdLogo;
+        if (is_file($logoFile)) {
+            $ext  = strtolower(pathinfo($logoFile, PATHINFO_EXTENSION));
+            $mime = ($ext == 'jpg' || $ext == 'jpeg') ? 'image/jpeg' : 'image/png';
+            $logoHtml = '<img src="data:' . $mime . ';base64,' . base64_encode(file_get_contents($logoFile)) . '" style="width:56pt;height:56pt;">';
+        } else {
+            $logoHtml = '<div style="width:52pt;height:52pt;border:2pt solid #e11d2e;text-align:center;line-height:52pt;font-size:26pt;font-weight:bold;color:#e11d2e;">S</div>';
+        }
+
+        // column left edges
+        $colX = array();
+        $acc  = $X;
+        foreach ($this->hdColW as $w) { $colX[] = $acc; $acc += $w; }
+
+        $bodyH = $this->hdRowsPerPage * $this->hdRowH + $this->hdTotH;
+        $totY  = $this->hdBodyY + $this->hdRowsPerPage * $this->hdRowH + 1;   // y of the Sub Total line
+
+        foreach ($pages as $index => $lines) {
+            $isLast = ($index == $totalPages - 1);
+            $p = '';
+
+            // ---------- letterhead: logo + company text in the middle ----------
+            $p .= $this->hd_at(171, 24, 58, 58, $logoHtml);
+            $p .= $this->hd_at(233, 20, 200, 32, $c['name1'], $red . 'font-size:29pt;font-weight:bold;line-height:32pt;');
+            $p .= $this->hd_at(233, 53, 200, 16, $c['name2'], $red . 'font-size:12pt;font-weight:bold;letter-spacing:4pt;line-height:16pt;');
+            $p .= $this->hd_at(233, 70, 200, 10, $c['reg'],  $red . 'font-size:7.5pt;line-height:10pt;text-align:center;');
+            $p .= $this->hd_at(233, 80, 200, 10, $c['addr'], $red . 'font-size:7.5pt;font-weight:bold;line-height:10pt;');
+            $p .= $this->hd_at(233, 90, 200, 10, $c['tel'],  $red . 'font-size:7.5pt;font-weight:bold;line-height:10pt;');
+
+            // ---------- top right: No. / Page No. / No. ----------
+            $top = array(
+                array('No.',      $this->lq_e($grnNo)),                       // GRN No
+                array('Page No.', ($index + 1) . ' of ' . $totalPages),
+                array('No.',      $this->lq_e($q->porder_no))                 // PO No
+            );
+            foreach ($top as $i => $t) {
+                $y = 20 + $i * 24;
+                $p .= $this->hd_at(424, $y, 54, 20, $t[0], 'font-size:9pt;font-weight:bold;line-height:20pt;text-align:right;');
+                $p .= $this->hd_box(482, $y, 85, 20);
+                $p .= $this->hd_at(488, $y, 75, 20, $t[1], 'font-size:8.5pt;line-height:20pt;');
+            }
+
+            // ---------- title box under the letterhead ----------
+            $p .= $this->hd_box(214, 106, 166, 22);
+            $p .= $this->hd_at(214, 106, 166, 22, 'GOODS RECEIVED NOTE', 'font-size:9pt;font-weight:bold;text-align:center;line-height:22pt;');
+
+            // ---------- two big boxes ----------
+            $p .= $this->hd_box($X, 136, 267, 80);
+            $p .= $this->hd_at($X + 8, 141, 251, 72, $leftBox, 'font-size:8.5pt;line-height:10.5pt;');
+
+            $p .= $this->hd_box(300, 136, 267, 80);
+            foreach ($details as $i => $d) {
+                $y = 141 + $i * 17;
+                $p .= $this->hd_at(308, $y, 70, 14, $this->lq_e($d[0]) . ' :', 'font-size:8.5pt;line-height:14pt;');
+                $p .= $this->hd_at(380, $y, 182, 14, $this->lq_e($d[1]), 'font-size:8.5pt;font-weight:bold;line-height:14pt;');
+            }
+
+            // ---------- black heading bar ----------
+            $p .= $this->hd_at($X, $this->hdHeadY, $W, 20, '', 'background:#222;border-radius:5px;');
+            foreach ($this->hdColHd as $k => $h) {
+                $p .= $this->hd_at($colX[$k], $this->hdHeadY, $this->hdColW[$k], 20, $h, 'color:#fff;font-size:8.5pt;font-weight:bold;text-align:center;line-height:20pt;');
+            }
+
+            // ---------- items body ----------
+            $p .= $this->hd_box($X, $this->hdBodyY, $W, $bodyH);
+            for ($k = 1; $k < 6; $k++) {
+                $p .= $this->hd_vline($colX[$k], $this->hdBodyY + 1, $bodyH - 2);
+            }
+
+            foreach ($lines as $i => $r) {
+                $y = $this->hdBodyY + 1 + $i * $this->hdRowH;
+
+                $desc  = ($r->idtbl_category == 4) ? $r->comment : $r->product_name;
+                $price = !empty($r->unitprice) ? $r->unitprice : $r->costunitprice;
+
+                // received qty, with the free item qty in brackets e.g. 11 (1)
+                $free   = (float)$r->free_qty;
+                $qtyTxt = $this->lq_e((float)$r->qty) . ($free > 0 ? ' (' . $this->lq_e($free) . ')' : '');
+
+                $vals = array(
+                    $this->lq_e($r->product_code),
+                    $this->lq_e($r->model_no),
+                    $this->lq_e($desc),
+                    $qtyTxt,
+                    number_format((float)$price, 2),
+                    number_format((float)$r->total, 2)
+                );
+
+                foreach ($vals as $k => $v) {
+                    $fs = ($k == 3 && strlen($qtyTxt) > 8) ? '6.5pt' : '8pt';
+                    $p .= $this->hd_at($colX[$k] + 3, $y + 3, $this->hdColW[$k] - 6, $this->hdRowH - 3, $v,
+                        'font-size:' . $fs . ';line-height:9.5pt;text-align:' . $this->hdColAl[$k] . ';');
+                }
+            }
+
+            // ---------- bottom of the grid: Sub Total / Discount, or "continued" ----------
+            $p .= $this->hd_hline($X + 1, $totY, $W - 2);
+            if ($isLast) {
+                $p .= $this->hd_at($colX[4] + 3, $totY + 3,  $this->hdColW[4] - 6, 13, 'Sub Total', 'font-size:8.5pt;line-height:13pt;text-align:right;');
+                $p .= $this->hd_at($colX[5] + 3, $totY + 3,  $this->hdColW[5] - 6, 13, number_format($grn_gross, 2), 'font-size:8.5pt;line-height:13pt;text-align:right;');
+                $p .= $this->hd_at($colX[4] + 3, $totY + 19, $this->hdColW[4] - 6, 13, 'Discount', 'font-size:8.5pt;line-height:13pt;text-align:right;');
+                $p .= $this->hd_at($colX[5] + 3, $totY + 19, $this->hdColW[5] - 6, 13, number_format($grn_discount, 2), 'font-size:8.5pt;line-height:13pt;text-align:right;');
+            } else {
+                $p .= $this->hd_at($X, $totY + 19, $W - 8, 13, 'Continued on next page...', 'font-size:9pt;font-weight:bold;text-align:right;line-height:13pt;');
+            }
+
+            // ---------- wide box: Remarks (left) + grand Total (right) ----------
+            $p .= $this->hd_box($X, $this->hdWideY, $W, $this->hdWideH);
+            if ($isLast) {
+                if ($remark !== '') {
+                    $p .= $this->hd_at($X + 8, $this->hdWideY + 3, 330, $this->hdWideH - 5, 'Remarks : ' . $this->lq_e($remark), 'font-size:8pt;line-height:10pt;');
+                }
+                $p .= $this->hd_at($colX[4] + 3, $this->hdWideY, $this->hdColW[4] - 6, $this->hdWideH, 'Total', 'font-size:9.5pt;font-weight:bold;text-align:right;line-height:' . $this->hdWideH . 'pt;');
+                $p .= $this->hd_at($colX[5] + 3, $this->hdWideY, $this->hdColW[5] - 6, $this->hdWideH, number_format($grn_total, 2), 'font-size:9.5pt;font-weight:bold;text-align:right;line-height:' . $this->hdWideH . 'pt;');
+            }
+
+            // ---------- sign boxes: Issued by | Taken by | Received in Good Condition ----------
+            $sx   = array(28, 209, 390);
+            $row1 = array('Issued by', 'Taken by', 'Received in Good Condition');
+            $row2 = array('Date', 'Vehicle No.', 'Date');
+            foreach (array(array(728, 47, $row1), array(780, 43, $row2)) as $grp) {
+                foreach ($sx as $k => $bx) {
+                    $p .= $this->hd_box($bx, $grp[0], 177, $grp[1]);
+                    $p .= $this->hd_at($bx + 1, $grp[0] + $grp[1] - 14, 175, 13, $grp[2][$k],
+                        'background:#222;color:#fff;font-size:8pt;font-weight:bold;text-align:center;line-height:13pt;'
+                        . 'border-bottom-left-radius:5px;border-bottom-right-radius:5px;');
+                }
+            }
+
+            // fixed-size page, nothing inside can flow to the next page
+            $body .= '<div style="position:relative;width:595pt;height:835pt;'
+                . ($isLast ? '' : 'page-break-after:always;') . '">' . $p . '</div>';
+        }
+
+        $html = $this->hd_doc('Goods Received Note - ' . $grnNo, $body);
+
+        $this->load->library('pdf');
+        $this->pdf->setPaper('A4', 'portrait');
+        $this->pdf->loadHtml($html);
+        $this->pdf->render();
+        $this->pdf->stream($this->lq_filename('Goods Received Note - ' . $grnNo) . '.pdf', array("Attachment" => 0));
+    }
+
+    private function hd_doc($title, $body){
+        $css = '@page { size: A4 portrait; margin: 0; } '
+             . 'html, body { margin: 0; padding: 0; } '
+             . 'body { font-family: Helvetica, Arial, sans-serif; font-size: 9pt; color: #000; }';
+        return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' . $this->lq_e($title) . '</title><style>'
+            . $css . '</style></head><body>' . $body . '</body></html>';
+    }
+
     /* ================= data-only print helpers (GRN on pre-printed stationery) ================= */
 
     // ?guide ?ruler ?sx ?sy ?dx ?dy test / calibration switches

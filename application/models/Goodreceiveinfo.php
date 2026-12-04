@@ -51,58 +51,81 @@
 		return $this->db->get();
 	}
 
-	/* ================= FREE ITEM SCHEME =================
-	   Rules come from tbl_product_free_scheme (e.g. buy 11 get 1, buy 22 get 2).
-	   qty on tbl_grndetail = received qty (all units go to stock / serials),
-	   free_qty = free units, paid_qty = qty - free_qty, line total = paid_qty x unit price - discount. */
+	/* ================= ACTUAL COST (incl. FREE ISSUE ITEMS) =================
+	   tbl_grndetail.unitprice          = invoice price of the line
+	   tbl_grndetail.costunitprice      = invoice price (kept as it is)
+	   tbl_grndetail.actualcostunitprice= real cost of one unit
 
-	// active scheme rules of a product (empty array when the product has no scheme)
-	public function Getproductfreeschemes($productID) {
-		$this->db->select('p.has_free_scheme, s.buy_qty, s.free_qty');
-		$this->db->from('tbl_product p');
-		$this->db->join('tbl_product_free_scheme s', 's.tbl_product_idtbl_product = p.idtbl_product AND s.status = 1', 'inner');
-		$this->db->where('p.idtbl_product', $productID);
-		$this->db->where('p.has_free_scheme', 1);
-		$this->db->order_by('s.buy_qty', 'ASC');
-		$rows = $this->db->get()->result();
+	   Without free items:
+	     actual = (line total x header discount share) / qty
+	     (header discount share = GRN subtotal / sum of the line totals)
 
-		$schemes = array();
-		foreach ($rows as $r) {
-			if ($r->buy_qty > 0 && $r->free_qty > 0) {
-				$schemes[] = array('buy_qty' => (float)$r->buy_qty, 'free_qty' => (float)$r->free_qty);
+	   With free items (tbl_grn_free_item) and ticked lines (tbl_grndetail.free_issue = 1):
+	     factor = amount paid for the ticked lines / (list value of the ticked lines + list value of the free items)
+	     actual = unit price x factor                      (the method in the free issue calculation PDF)
+	   Lines that are not ticked keep the normal actual cost.
+	   Called after the GRN is created, after the prices are edited and after the free issue is saved. */
+	public function Recalcgrnactualcost($grnID) {
+		$this->db->select('subtotal');
+		$this->db->from('tbl_grn');
+		$this->db->where('idtbl_grn', $grnID);
+		$header = $this->db->get()->row();
+		if (!$header) { return; }
+
+		$this->db->select('idtbl_grndetail, qty, unitprice, total, free_issue');
+		$this->db->from('tbl_grndetail');
+		$this->db->where('tbl_grn_idtbl_grn', $grnID);
+		$this->db->where('status', 1);
+		$lines = $this->db->get()->result();
+
+		$this->db->select_sum('total');
+		$this->db->where('tbl_grn_idtbl_grn', $grnID);
+		$this->db->where('status', 1);
+		$freerow = $this->db->get('tbl_grn_free_item')->row();
+		$freetotal = ($freerow && $freerow->total) ? floatval($freerow->total) : 0;
+
+		// paid lines only (free_issue = 2 is a free item line, its total is 0)
+		$linesum = 0;
+		foreach ($lines as $l) {
+			if ($l->free_issue == 2) { continue; }
+			$linesum += floatval($l->total);
+		}
+		$ratio = ($linesum > 0) ? (floatval($header->subtotal) / $linesum) : 1;
+
+		$sellist = 0;
+		$selnet = 0;
+		$hassel = false;
+		foreach ($lines as $l) {
+			if ($l->free_issue == 1) {
+				$sellist += floatval($l->qty) * floatval($l->unitprice);
+				$selnet += floatval($l->total) * $ratio;
+				$hassel = true;
 			}
 		}
-		return $schemes;
-	}
 
-	/* Free qty for a received qty.
-	   Pack size = buy + free (11 + 1 = 12). The biggest pack is applied first, then the remainder
-	   with the smaller ones. Received 12 -> 1 free, 24 -> 2 free, 15 -> 1 free (3 bought at normal price).
-	   The same calculation is in goodreceive.php (calcFreeQty) for the screen. */
-	public function Calculatefreeqty($schemes, $receivedQty) {
-		$tiers = array();
-		foreach ($schemes as $s) {
-			$tiers[] = array('pack' => $s['buy_qty'] + $s['free_qty'], 'free' => $s['free_qty']);
+		$factor = null;
+		if ($hassel && $freetotal > 0 && ($sellist + $freetotal) > 0) {
+			$factor = $selnet / ($sellist + $freetotal);
 		}
-		usort($tiers, function ($a, $b) { return ($b['pack'] > $a['pack']) ? 1 : (($b['pack'] < $a['pack']) ? -1 : 0); });
 
-		$remaining = floor($receivedQty);
-		$free = 0;
-		foreach ($tiers as $t) {
-			if ($t['pack'] <= 0) { continue; }
-			$packs = floor($remaining / $t['pack']);
-			$free += $packs * $t['free'];
-			$remaining -= $packs * $t['pack'];
+		foreach ($lines as $l) {
+			$qty = floatval($l->qty);
+			$unitprice = floatval($l->unitprice);
+
+			if ($l->free_issue == 2) {
+				// free item line: list price x factor
+				$actual = ($factor !== null) ? ($unitprice * $factor) : 0;
+			} elseif ($factor !== null && $l->free_issue == 1) {
+				$actual = $unitprice * $factor;
+			} else {
+				$actual = ($qty > 0) ? ((floatval($l->total) * $ratio) / $qty) : $unitprice;
+			}
+
+			$this->db->where('idtbl_grndetail', $l->idtbl_grndetail);
+			$this->db->update('tbl_grndetail', array('actualcostunitprice' => round($actual, 4)));
 		}
-		return $free;
 	}
-
-	// effective cost per received unit: the free units spread the paid amount over all units
-	private function Effectivecost($unitprice, $qty, $paidqty) {
-		if ($qty <= 0 || $paidqty >= $qty) { return $unitprice; }
-		return round(($unitprice * $paidqty) / $qty, 4);
-	}
-	/* ==================================================== */
+	/* ======================================================================== */
 
 	public function Getproductaccosupplier() {
 		$recordID=$this->input->post('recordID');
@@ -153,8 +176,10 @@
 
 		$updatedatetime=date('Y-m-d H:i:s');
 
-		// ---------- lines: received qty, free qty, paid qty and totals (worked out here, not trusted from the screen) ----------
+		// ---------- lines: totals are worked out here, not trusted from the screen ----------
 		$lines = array();
+		$lineserials = array();     // serial numbers typed in the Create GRN screen, same index as $lines
+		$seenserials = array();     // duplicate check across all lines of this GRN
 		$linesum = 0;
 		$lineerror = '';
 
@@ -167,30 +192,63 @@
 				$qty           = floatval(str_replace(',', '', $rowtabledata['col_5']));
 				$unit_discount = floatval(str_replace(',', '', $rowtabledata['col_8']));
 				$comment       = $rowtabledata['col_2'];
-				$freeposted    = isset($rowtabledata['col_13']) ? trim($rowtabledata['col_13']) : '';
 
 				if ($qty <= 0) { $lineerror = 'Qty must be more than 0'; break; }
 
-				// free qty: the value from the screen (user can change it), otherwise from the product scheme
-				if ($freeposted === '') {
-					$freeqty = $this->Calculatefreeqty($this->Getproductfreeschemes($materialID), $qty);
-				} else {
-					if (!is_numeric($freeposted) || floatval($freeposted) < 0) { $lineerror = 'Invalid free qty'; break; }
-					$freeqty = floatval($freeposted);
-				}
-				if ($freeqty > $qty) { $lineerror = 'Free qty cannot be more than the received qty'; break; }
+				// ---------- optional serial numbers of this line ----------
+				$serialrows = isset($rowtabledata['serials']) ? $rowtabledata['serials'] : array();
+				if (is_string($serialrows)) { $serialrows = json_decode($serialrows, true); }
+				if (!is_array($serialrows)) { $serialrows = array(); }
 
-				$paidqty = $qty - $freeqty;
-				$total   = round(($unitprice * $paidqty) - $unit_discount, 2);
+				$cleanserials = array();
+				foreach ($serialrows as $item) {
+					$serial = isset($item['serial']) ? trim($item['serial']) : '';
+					if ($serial === '') { continue; }
+
+					// sale price must be a number >= 0
+					$saleprice = isset($item['saleprice']) ? $item['saleprice'] : '';
+					if ($saleprice === '' || !is_numeric($saleprice) || floatval($saleprice) < 0) {
+						$lineerror = 'Invalid sale price for serial number: ' . htmlspecialchars($serial);
+						break 2;
+					}
+
+					$key = strtolower($serial);
+					if (isset($seenserials[$key])) {
+						$lineerror = 'Duplicate serial number: ' . htmlspecialchars($serial);
+						break 2;
+					}
+					$seenserials[$key] = true;
+
+					// serial must be unique across all stock
+					$this->db->where('serialno', $serial);
+					$this->db->where('status', 1);
+					if ($this->db->count_all_results('tbl_product_serial') > 0) {
+						$lineerror = 'Serial number already exists: ' . htmlspecialchars($serial);
+						break 2;
+					}
+
+					$cleanserials[] = array('serial' => $serial, 'saleprice' => floatval($saleprice));
+				}
+
+				// do not exceed the line qty
+				if (count($cleanserials) > floor($qty)) {
+					$lineerror = 'Serial numbers exceed the qty of a product';
+					break;
+				}
+
+				$total   = round(($unitprice * $qty) - $unit_discount, 2);
 				$linesum += $total;
 
+				$lineserials[] = $cleanserials;
 				$lines[] = array(
 					'date'=> $grndate,
-					'qty'=> $qty,                 // received qty: all of it goes to stock / serials / barcodes
-					'free_qty'=> $freeqty,
-					'paid_qty'=> $paidqty,
+					'qty'=> $qty,
+					'free_qty'=> 0,
+					'paid_qty'=> $qty,
 					'unitprice'=> $unitprice,
-					'costunitprice'=> $this->Effectivecost($unitprice, $qty, $paidqty),
+					'costunitprice'=> $unitprice,
+					'actualcostunitprice'=> $unitprice,   // worked out properly by Recalcgrnactualcost() below
+					'free_issue'=> 0,
 					'saleprice'=> 0,
 					'total'=> $total,
 					'comment'=> $comment,
@@ -277,10 +335,15 @@
 
 		$grnID=$this->db->insert_id();
 
-			foreach($lines as $dataone) {
-				$dataone['tbl_grn_idtbl_grn'] = $grnID;
-				$this->db->insert('tbl_grndetail', $dataone);
-			}
+		$detailids = array();   // GRN detail id of each line, same index as $lines
+		foreach($lines as $idx => $dataone) {
+			$dataone['tbl_grn_idtbl_grn'] = $grnID;
+			$this->db->insert('tbl_grndetail', $dataone);
+			$detailids[$idx] = $this->db->insert_id();
+		}
+
+		// actual cost of each line (header discount share)
+		$this->Recalcgrnactualcost($grnID);
 
 		// Generate the GRN NO
 		$currentYear = date("Y", strtotime($grndate));
@@ -331,13 +394,67 @@
 		$this->db->where('idtbl_grn', $grnID);
 		$this->db->update('tbl_grn', $datadetail);
 
+		// ---------- serial numbers typed in the Create GRN screen ----------
+		// done after Recalcgrnactualcost() so the serial cost is the actual unit cost
+		$serialcount = 0;
+		$serialbranchID = $_SESSION['branch_id'];
+
+		foreach ($lineserials as $idx => $serialist) {
+			if (empty($serialist)) { continue; }
+
+			$detailID = $detailids[$idx];
+
+			$this->db->select('costunitprice, actualcostunitprice, tbl_product_idtbl_product');
+			$this->db->from('tbl_grndetail');
+			$this->db->where('idtbl_grndetail', $detailID);
+			$detailrow = $this->db->get()->row();
+			if (!$detailrow) { continue; }
+
+			// serial cost = actual unit cost; falls back to the invoice price
+			$serialcost = ($detailrow->actualcostunitprice > 0) ? $detailrow->actualcostunitprice : $detailrow->costunitprice;
+
+			foreach ($serialist as $s) {
+				$this->db->insert('tbl_product_serial', array(
+					'serialno' => $s['serial'],
+					'batchno' => $batchno,
+					'tbl_grn_idtbl_grn' => $grnID,
+					'tbl_grndetail_idtbl_grndetail' => $detailID,
+					'costunitprice' => $serialcost,
+					'saleprice' => $s['saleprice'],
+					'tbl_product_idtbl_product' => $detailrow->tbl_product_idtbl_product,
+					'stock_status' => 1,
+					'status' => 1,
+					'insertdatetime' => $updatedatetime,
+					'tbl_user_idtbl_user' => $userID,
+					'tbl_company_idtbl_company' => $companyID,
+					'tbl_company_branch_idtbl_company_branch' => $serialbranchID
+				));
+				$serialID = $this->db->insert_id();
+
+				$this->db->insert('tbl_serial_movement', array(
+					'movement_type' => 1,
+					'from_status' => NULL,
+					'to_status' => 1,
+					'doc_type' => 'GRN',
+					'doc_id' => $grnID,
+					'doc_detail_id' => $detailID,
+					'branch_id' => $serialbranchID,
+					'remark' => 'Serial added from ' . $reqno,
+					'insertdatetime' => $updatedatetime,
+					'tbl_user_idtbl_user' => $userID,
+					'tbl_product_serial_idtbl_product_serial' => $serialID
+				));
+				$serialcount++;
+			}
+		}
+
 		if ($this->db->trans_status()===TRUE) {
 			$this->db->trans_commit();
 
 			$actionObj=new stdClass();
 			$actionObj->icon='fas fa-save';
 			$actionObj->title='';
-			$actionObj->message='Record Added Successfully';
+			$actionObj->message='Record Added Successfully' . ($serialcount > 0 ? ' (' . $serialcount . ' Serial Number(s) Added)' : '');
 			$actionObj->url='';
 			$actionObj->target='_blank';
 			$actionObj->type='success';
@@ -395,7 +512,7 @@
             <div class="col-6 small"><label class="small font-weight-bold text-dark mb-1">Date:</label> '.$responddetail->row(0)->grndate.'<br><label class="small font-weight-bold text-dark mb-1">GRN No:</label> '.$responddetail->row(0)->grn_no.'<br><label class="small font-weight-bold text-dark mb-1">Customer:</label> '.$respond->row(0)->suppliername.'</div>
             <div class="col-6 small"><label class="small font-weight-bold text-dark mb-1">Company:</label> '.$respond->row(0)->company.'<br><label class="small font-weight-bold text-dark mb-1">Branch:</label> '.$respond->row(0)->branch.'<br><label class="small font-weight-bold text-dark mb-1">Invoice No:</label> '.$respond->row(0)->invoicenum.'<br><label class="small font-weight-bold text-dark mb-1">Invoice Date:</label> '.$respond->row(0)->invoicedate.'</div>
         </div>
-        <hr class="border-dark"> <table class="table table-striped table-bordered table-sm"> <thead> <tr> <th>Product</th> <th>Unit Price</th> <th class="text-center">Qty</th> <th class="text-center">Free</th> <th class="text-center">Paid Qty</th><th class="text-center">Uom</th> <th class="text-center">Discount</th> <th class="text-right">Total</th> </tr> </thead> <tbody>';
+        <hr class="border-dark"> <table class="table table-striped table-bordered table-sm"> <thead> <tr> <th>Product</th> <th>Unit Price</th> <th class="text-center">Qty</th> <th class="text-center">Uom</th> <th class="text-center">Discount</th> <th class="text-right">Actual Unit Cost</th> <th class="text-right">Total</th> </tr> </thead> <tbody>';
 
 		foreach($responddetail->result() as $roworderinfo) {
 			$productInfo = $roworderinfo->product_name;
@@ -403,18 +520,21 @@
 				$productInfo .= ' / ' . $roworderinfo->product_code;
 			}
 
-			$freeqty = floatval($roworderinfo->free_qty);
-			$paidqty = floatval($roworderinfo->qty) - $freeqty;
+			if ($roworderinfo->free_issue == 2) {
+				$freebadge = ' <span class="badge badge-warning" title="Free issue item"><i class="fas fa-gift"></i> Free</span>';
+			} elseif ($roworderinfo->free_issue == 1) {
+				$freebadge = ' <span class="badge badge-success" title="Free issue items cost included"><i class="fas fa-gift"></i></span>';
+			} else {
+				$freebadge = '';
+			}
 
-			// unitprice = invoice price per paid unit (costunitprice is the effective cost after free items)
 			$html .= '<tr>
 				<td>' . $productInfo . '</td>
 				<td>' . number_format($roworderinfo->unitprice, 2, '.', ',') . '</td>
 				<td class="text-center">' . floatval($roworderinfo->qty) . '</td>
-				<td class="text-center">' . ($freeqty > 0 ? '<span class="badge badge-success">Free ' . $freeqty . '</span>' : '-') . '</td>
-				<td class="text-center">' . $paidqty . '</td>
 				<td class="text-center">' . $roworderinfo->unit . '</td>
 				<td class="text-center">' . $roworderinfo->unit_discount . '</td>
+				<td class="text-right">' . number_format($roworderinfo->actualcostunitprice, 2, '.', ',') . $freebadge . '</td>
 				<td class="text-right">' . number_format($roworderinfo->total, 2, '.', ',') . '</td>
 			</tr>';					
 		}
@@ -474,10 +594,19 @@
 		$obj->companyphone=$companydetails->row(0)->companyphone;
 		$obj->companyemail=$companydetails->row(0)->companyemail;
 		$obj->branchname=$companydetails->row(0)->branchname;
-		
+
+		// saved free items, used by the Approve confirmation
+		$this->db->select('p.product_name, p.product_code, f.qty, f.unitprice');
+		$this->db->from('tbl_grn_free_item f');
+		$this->db->join('tbl_product p', 'p.idtbl_product = f.tbl_product_idtbl_product', 'left');
+		$this->db->where('f.tbl_grn_idtbl_grn', $recordID);
+		$this->db->where('f.status', 1);
+		$freeitems = $this->db->get()->result();
+
 		$response = [
 			'html' => $html,
-			'details' => $obj
+			'details' => $obj,
+			'freeitems' => $freeitems
 		];
 		$this->output->set_content_type('application/json')->set_output(json_encode($response));
 	}
@@ -489,6 +618,27 @@
 		$approveID = $this->input->post('grnid');
 		$confirmnot = $this->input->post('confirmnot');
 
+		$this->db->select('tbl_porder_idtbl_porder, approvestatus');
+		$this->db->where('idtbl_grn', $approveID);
+		$grn = $this->db->get('tbl_grn')->row();
+
+		if (!$grn || intval($grn->approvestatus) !== 0) {
+			$this->db->trans_rollback();
+
+			$actionObj = new stdClass();
+			$actionObj->icon = 'fas fa-exclamation-triangle';
+			$actionObj->title = '';
+			$actionObj->message = !$grn ? 'GRN not found' : 'This GRN is already approved or rejected';
+			$actionObj->url = '';
+			$actionObj->target = '_blank';
+			$actionObj->type = 'danger';
+
+			echo json_encode(array('status' => 0, 'action' => json_encode($actionObj)));
+			return;
+		}
+
+		$porderID = $grn->tbl_porder_idtbl_porder;
+
 		$data = array(
 			'approvestatus' => $confirmnot,
 			'approve_by' => $userID,
@@ -497,21 +647,16 @@
 		$this->db->where('idtbl_grn', $approveID);
 		$this->db->update('tbl_grn', $data);
 
-		$this->db->select('tbl_porder_idtbl_porder');
-		$this->db->where('idtbl_grn', $approveID);
-		$grn = $this->db->get('tbl_grn')->row();
-		$porderID = $grn->tbl_porder_idtbl_porder;
-
 		if ($confirmnot == 1) {
-			// Since there's no actual_qty column, we'll just mark the porder as confirmed
-			// when all quantities have been received. We check based on GRN details only.
-
+			// received qty of the PO (free item lines are not part of the PO qty)
 			$this->db->select('SUM(d.qty) as grn_total_qty');
 			$this->db->from('tbl_grndetail d');
 			$this->db->join('tbl_grn g', 'g.idtbl_grn = d.tbl_grn_idtbl_grn', 'left');
 			$this->db->where('g.tbl_porder_idtbl_porder', $porderID);
 			$this->db->where('g.approvestatus', 1);
 			$this->db->where('g.status', 1);
+			$this->db->where('d.status', 1);
+			$this->db->where('(d.free_issue IS NULL OR d.free_issue <> 2)', null, false);
 			$receivedResult = $this->db->get()->row();
 			$total_received = $receivedResult ? $receivedResult->grn_total_qty : 0;
 
@@ -524,7 +669,7 @@
 
 			if ($total_received >= $total_ordered) {
 				$dataporder = array(
-					'grnconfirm' => '1', 
+					'grnconfirm' => '1',
 					'updateuser' => $userID,
 					'updatedatetime' => $updatedatetime
 				);
@@ -532,10 +677,12 @@
 				$this->db->update('tbl_porder', $dataporder);
 			}
 
-			$this->db->select('tbl_grn.batchno, tbl_grn.tbl_company_idtbl_company, tbl_grn.tbl_company_branch_idtbl_company_branch, tbl_grn.tbl_location_idtbl_location, tbl_grn.tbl_supplier_idtbl_supplier, tbl_grn.grndate, tbl_grndetail.qty, tbl_grndetail.total, tbl_grndetail.unitprice, tbl_grndetail.costunitprice, tbl_grndetail.tbl_product_idtbl_product, tbl_grn.tbl_porder_idtbl_porder');
+			// ALL active GRN lines (paid lines + free item lines) go to stock
+			$this->db->select('tbl_grn.batchno, tbl_grn.tbl_company_idtbl_company, tbl_grn.tbl_company_branch_idtbl_company_branch, tbl_grn.tbl_location_idtbl_location, tbl_grn.tbl_supplier_idtbl_supplier, tbl_grn.grndate, tbl_grndetail.qty, tbl_grndetail.total, tbl_grndetail.unitprice, tbl_grndetail.costunitprice, tbl_grndetail.actualcostunitprice, tbl_grndetail.tbl_product_idtbl_product, tbl_grn.tbl_porder_idtbl_porder');
 			$this->db->from('tbl_grn');
 			$this->db->join('tbl_grndetail', 'tbl_grn.idtbl_grn = tbl_grndetail.tbl_grn_idtbl_grn', 'left');
 			$this->db->where('tbl_grn.status', 1);
+			$this->db->where('tbl_grndetail.status', 1);
 			$this->db->where('tbl_grn.idtbl_grn', $approveID);
 			$respond = $this->db->get();
 
@@ -543,9 +690,15 @@
 				foreach ($respond->result() as $row) {
 					$batchno = $row->batchno;
 					$location = $row->tbl_location_idtbl_location;
-					$qty = $row->qty;   // full received qty (paid + free) goes to stock
-					// effective cost (free units lower the cost of each unit); old GRNs without it fall back to unit price
-					$unitprice = ($row->costunitprice > 0) ? $row->costunitprice : $row->unitprice;
+					$qty = $row->qty;
+					// stock cost = actual unit cost (discount + free issue items); falls back to the invoice price
+					if ($row->actualcostunitprice > 0) {
+						$unitprice = $row->actualcostunitprice;
+					} elseif ($row->costunitprice > 0) {
+						$unitprice = $row->costunitprice;
+					} else {
+						$unitprice = $row->unitprice;
+					}
 					$materialID = $row->tbl_product_idtbl_product;
 					$companyid = $row->tbl_company_idtbl_company;
 					$branchid = $row->tbl_company_branch_idtbl_company_branch;
@@ -582,29 +735,24 @@
 			$actionObj = new stdClass();
 			$actionObj->icon = 'fas fa-check';
 			$actionObj->title = '';
-
-			if ($confirmnot == 1) {
-				$actionObj->message = 'Record Approved Successfully';
-			} else {
-				$actionObj->message = 'Record Rejected Successfully';
-			}
-
+			$actionObj->message = ($confirmnot == 1) ? 'Record Approved Successfully' : 'Record Rejected Successfully';
 			$actionObj->url = '';
 			$actionObj->target = '_blank';
 			$actionObj->type = 'success';
 
-			$response = [
-				'status' => 1,
-				'action' => json_encode($actionObj)
-			];
-
-			echo json_encode($response);
+			echo json_encode(array('status' => 1, 'action' => json_encode($actionObj)));
 		} else {
 			$this->db->trans_rollback();
-			echo json_encode([
-				'status' => 0,
-				'message' => 'Transaction failed. Please try again.'
-			]);
+
+			$actionObj = new stdClass();
+			$actionObj->icon = 'fas fa-exclamation-triangle';
+			$actionObj->title = '';
+			$actionObj->message = 'Transaction failed. Please try again.';
+			$actionObj->url = '';
+			$actionObj->target = '_blank';
+			$actionObj->type = 'danger';
+
+			echo json_encode(array('status' => 0, 'action' => json_encode($actionObj)));
 		}
 	}
 
@@ -805,9 +953,6 @@
 			$obj->detailsid = 0;
 		}
 
-		// free item scheme rules, used on the screen to work out the free qty
-		$obj->schemes = $this->Getproductfreeschemes($recordID);
-
 		echo json_encode($obj);
 	}
 
@@ -948,8 +1093,6 @@
 		$this->db->select('
 			tbl_grndetail.idtbl_grndetail,
 			tbl_grndetail.qty,
-			tbl_grndetail.free_qty,
-			(tbl_grndetail.qty - tbl_grndetail.free_qty) AS paid_qty,
 			tbl_grndetail.unitprice,
 			tbl_grndetail.unit_discount,
 			tbl_grndetail.total,
@@ -957,12 +1100,13 @@
 			tbl_product.product_name,
 			tbl_product.product_code,
 			tbl_unit.unit
-		', FALSE);   // FALSE: keep the (qty - free_qty) expression as it is
+		', FALSE);
 		$this->db->from('tbl_grndetail');
 		$this->db->join('tbl_product', 'tbl_product.idtbl_product = tbl_grndetail.tbl_product_idtbl_product', 'left');
 		$this->db->join('tbl_unit', 'tbl_unit.idtbl_unit = tbl_product.tbl_unit_idtbl_unit', 'left');
 		$this->db->where('tbl_grndetail.tbl_grn_idtbl_grn', $recordID);
 		$this->db->where('tbl_grndetail.status', 1);
+		$this->db->where('(tbl_grndetail.free_issue IS NULL OR tbl_grndetail.free_issue <> 2)', null, false);
 		$details = $this->db->get()->result();
 
 		$response = array(
@@ -993,8 +1137,8 @@
 				$detailID  = $row['detailid'];
 				$unitprice = floatval($row['unitprice']);
 
-				// qty, free qty and discount are read from the saved line, only the price is changed here
-				$this->db->select('qty, free_qty, unit_discount');
+				// qty and discount are read from the saved line, only the price is changed here
+				$this->db->select('qty, unit_discount');
 				$this->db->from('tbl_grndetail');
 				$this->db->where('idtbl_grndetail', $detailID);
 				$this->db->where('tbl_grn_idtbl_grn', $grnID);
@@ -1002,15 +1146,14 @@
 				if (!$saved) { continue; }
 
 				$qty           = floatval($saved->qty);
-				$paidqty       = $qty - floatval($saved->free_qty);
 				$unit_discount = floatval($saved->unit_discount);
 
-				$total = round(($unitprice * $paidqty) - $unit_discount, 2);
+				$total = round(($unitprice * $qty) - $unit_discount, 2);
 
 				$datadetail = array(
 					'unitprice'      => $unitprice,
-					'paid_qty'       => $paidqty,
-					'costunitprice'  => $this->Effectivecost($unitprice, $qty, $paidqty),
+					'paid_qty'       => $qty,
+					'costunitprice'  => $unitprice,
 					'total'          => $total,
 					'updatedatetime' => $updatedatetime
 				);
@@ -1045,6 +1188,9 @@
 
 		$this->db->where('idtbl_grn', $grnID);
 		$this->db->update('tbl_grn', $dataheader);
+
+		// prices changed: actual cost (and the free issue share, if applied) must follow
+		$this->Recalcgrnactualcost($grnID);
 
 		if ($this->db->trans_status() === TRUE) {
 			$this->db->trans_commit();
@@ -1179,7 +1325,7 @@
 				$serials = isset($row['serials']) ? $row['serials'] : array();
 
 				// detail must belong to this GRN
-				$this->db->select('idtbl_grndetail, qty, costunitprice, tbl_product_idtbl_product');
+				$this->db->select('idtbl_grndetail, qty, costunitprice, actualcostunitprice, tbl_product_idtbl_product');
 				$this->db->from('tbl_grndetail');
 				$this->db->where('idtbl_grndetail', $detailID);
 				$this->db->where('tbl_grn_idtbl_grn', $grnID);
@@ -1190,6 +1336,9 @@
 					$error = 'Invalid GRN detail';
 					break;
 				}
+
+				// serial cost = actual unit cost; falls back to the invoice price
+				$serialcost = ($detail->actualcostunitprice > 0) ? $detail->actualcostunitprice : $detail->costunitprice;
 
 				// do not exceed the GRN qty
 				$this->db->where('tbl_grndetail_idtbl_grndetail', $detailID);
@@ -1234,7 +1383,7 @@
 						'batchno' => $batchno,
 						'tbl_grn_idtbl_grn' => $grnID,
 						'tbl_grndetail_idtbl_grndetail' => $detailID,
-						'costunitprice' => $detail->costunitprice,
+						'costunitprice' => $serialcost,
 						'saleprice' => $saleprice,
 						'tbl_product_idtbl_product' => $detail->tbl_product_idtbl_product,
 						'stock_status' => 1,
@@ -1495,5 +1644,263 @@
 				'batchno'  => $grn ? $grn->batchno : '',
 				'products' => $rows
 			)));
+	}
+
+	/* ===================== FREE ISSUE ITEMS ===================== */
+
+	// product search for the free item form; the unit price comes from tbl_product.cost_price
+	public function Getfreeproducts($searchTerm = null) {
+		$this->db->select('idtbl_product, product_name, product_code, model_no, cost_price');
+		$this->db->from('tbl_product');
+		$this->db->where('status', 1);
+
+		if (!empty($searchTerm)) {
+			$this->db->group_start();
+			$this->db->like('product_name', $searchTerm, 'both');
+			$this->db->or_like('product_code', $searchTerm, 'both');
+			$this->db->or_like('model_no', $searchTerm, 'both');
+			$this->db->group_end();
+		}
+
+		$this->db->order_by('product_name', 'ASC');
+		$this->db->limit(30);
+
+		return $this->db->get();
+	}
+
+	// data for the Free Issue modal: GRN lines, saved free items and the header discount ratio
+	public function Getgrnfreeissue() {
+		$recordID = $this->input->post('recordID');
+
+		$this->db->select('idtbl_grn, grn_no, batchno, invoicenum, subtotal, approvestatus');
+		$this->db->from('tbl_grn');
+		$this->db->where('idtbl_grn', $recordID);
+		$this->db->where('status', 1);
+		$header = $this->db->get()->row();
+
+		if (!$header) {
+			$this->output->set_content_type('application/json')->set_output(json_encode(array('lines' => array(), 'freeitems' => array(), 'ratio' => 1)));
+			return;
+		}
+
+		$this->db->select('d.idtbl_grndetail, d.qty, d.unitprice, d.unit_discount, d.total, d.actualcostunitprice, d.free_issue, p.product_name, p.product_code');
+		$this->db->from('tbl_grndetail d');
+		$this->db->join('tbl_product p', 'p.idtbl_product = d.tbl_product_idtbl_product', 'left');
+		$this->db->where('d.tbl_grn_idtbl_grn', $recordID);
+		$this->db->where('d.status', 1);
+		$this->db->where('(d.free_issue IS NULL OR d.free_issue <> 2)', null, false);   // paid lines only
+		$this->db->order_by('d.idtbl_grndetail', 'ASC');
+		$lines = $this->db->get()->result();
+
+		$linesum = 0;
+		foreach ($lines as $l) { $linesum += floatval($l->total); }
+		$ratio = ($linesum > 0) ? (floatval($header->subtotal) / $linesum) : 1;
+
+		$this->db->select('f.tbl_product_idtbl_product AS productid, f.qty, f.unitprice, f.total, p.product_name, p.product_code');
+		$this->db->from('tbl_grn_free_item f');
+		$this->db->join('tbl_product p', 'p.idtbl_product = f.tbl_product_idtbl_product', 'left');
+		$this->db->where('f.tbl_grn_idtbl_grn', $recordID);
+		$this->db->where('f.status', 1);
+		$this->db->order_by('f.idtbl_grn_free_item', 'ASC');
+		$freeitems = $this->db->get()->result();
+
+		$this->output->set_content_type('application/json')->set_output(json_encode(array(
+			'grn'       => $header,
+			'ratio'     => $ratio,
+			'lines'     => $lines,
+			'freeitems' => $freeitems
+		)));
+	}
+
+	// saves the free items of a GRN, marks the GRN lines that take their cost and recalculates actualcostunitprice
+	public function Goodreceivefreeissuesave() {
+		$this->db->trans_begin();
+
+		$userID = $_SESSION['userid'];
+		$now = date('Y-m-d H:i:s');
+
+		$grnID = $this->input->post('grnID');
+		$freeItems = $this->input->post('freeItems');
+		$detailIds = $this->input->post('detailIds');
+
+		if (is_string($freeItems)) { $freeItems = json_decode($freeItems, true); }
+		if (is_string($detailIds)) { $detailIds = json_decode($detailIds, true); }
+		if (!is_array($freeItems)) { $freeItems = array(); }
+		if (!is_array($detailIds)) { $detailIds = array(); }
+
+		$error = '';
+		$inserts = array();
+
+		$this->db->select('idtbl_grn, grndate, approvestatus');
+		$this->db->from('tbl_grn');
+		$this->db->where('idtbl_grn', $grnID);
+		$this->db->where('status', 1);
+		$grn = $this->db->get()->row();
+
+		if (!$grn) {
+			$error = 'GRN not found';
+		} elseif ($grn->approvestatus == 2) {
+			$error = 'Cannot change the free issue of a rejected GRN';
+		} elseif ($grn->approvestatus == 1) {
+			$error = 'Cannot change the free issue of an approved GRN';
+		}
+
+		// free items
+		if ($error == '') {
+			foreach ($freeItems as $item) {
+				$productID = isset($item['productid']) ? $item['productid'] : '';
+				$qty       = isset($item['qty']) ? $item['qty'] : '';
+				$unitprice = isset($item['unitprice']) ? $item['unitprice'] : '';
+
+				if (!is_numeric($qty) || floatval($qty) <= 0) { $error = 'Invalid qty for a free item'; break; }
+				if (!is_numeric($unitprice) || floatval($unitprice) < 0) { $error = 'Invalid unit price for a free item'; break; }
+
+				$this->db->select('idtbl_product');
+				$this->db->from('tbl_product');
+				$this->db->where('idtbl_product', $productID);
+				$this->db->where('status', 1);
+				if (!$this->db->get()->row()) { $error = 'Free item product not found'; break; }
+
+				$qty = floatval($qty);
+				$unitprice = floatval($unitprice);
+
+				$inserts[] = array(
+					'qty' => $qty,
+					'unitprice' => $unitprice,
+					'total' => round($qty * $unitprice, 2),
+					'status' => 1,
+					'insertdatetime' => $now,
+					'tbl_user_idtbl_user' => $userID,
+					'tbl_grn_idtbl_grn' => $grnID,
+					'tbl_product_idtbl_product' => $productID
+				);
+			}
+		}
+
+		// ticked GRN lines (must be paid lines of this GRN)
+		$validIds = array();
+		if ($error == '' && !empty($inserts)) {
+			if (empty($detailIds)) {
+				$error = 'Please tick at least one GRN product to take the free items cost';
+			} else {
+				foreach ($detailIds as $detailID) {
+					$this->db->select('idtbl_grndetail');
+					$this->db->from('tbl_grndetail');
+					$this->db->where('idtbl_grndetail', $detailID);
+					$this->db->where('tbl_grn_idtbl_grn', $grnID);
+					$this->db->where('status', 1);
+					$this->db->where('(free_issue IS NULL OR free_issue <> 2)', null, false);
+					if (!$this->db->get()->row()) { $error = 'Invalid GRN product'; break; }
+					$validIds[] = $detailID;
+				}
+			}
+		}
+
+		// the old free item lines are replaced: stop if serial numbers are already added to them
+		if ($error == '') {
+			$this->db->select('idtbl_grndetail');
+			$this->db->from('tbl_grndetail');
+			$this->db->where('tbl_grn_idtbl_grn', $grnID);
+			$this->db->where('free_issue', 2);
+			$this->db->where('status', 1);
+			$oldfree = $this->db->get()->result();
+
+			if (!empty($oldfree)) {
+				$oldIds = array();
+				foreach ($oldfree as $o) { $oldIds[] = $o->idtbl_grndetail; }
+
+				$this->db->where_in('tbl_grndetail_idtbl_grndetail', $oldIds);
+				$this->db->where('status', 1);
+				if ($this->db->count_all_results('tbl_product_serial') > 0) {
+					$error = 'Serial numbers are already added to the free items of this GRN, so they cannot be changed';
+				}
+			}
+		}
+
+		if ($error == '') {
+			// old free items out (status 3 = removed)
+			$this->db->where('tbl_grn_idtbl_grn', $grnID);
+			$this->db->where('status', 1);
+			$this->db->update('tbl_grn_free_item', array(
+				'status' => 3,
+				'updateuser' => $userID,
+				'updatedatetime' => $now
+			));
+
+			// old free item lines out of the GRN details
+			$this->db->where('tbl_grn_idtbl_grn', $grnID);
+			$this->db->where('free_issue', 2);
+			$this->db->where('status', 1);
+			$this->db->update('tbl_grndetail', array(
+				'status' => 3,
+				'updateuser' => $userID,
+				'updatedatetime' => $now
+			));
+
+			foreach ($inserts as $row) {
+				// free item record
+				$this->db->insert('tbl_grn_free_item', $row);
+
+				// the same free item as a GRN line (free_issue = 2) so it goes to stock on approve
+				$this->db->insert('tbl_grndetail', array(
+					'date' => $grn->grndate,
+					'qty' => $row['qty'],
+					'free_qty' => $row['qty'],
+					'paid_qty' => 0,
+					'unitprice' => $row['unitprice'],
+					'costunitprice' => 0,
+					'actualcostunitprice' => 0,      // worked out by Recalcgrnactualcost() below
+					'free_issue' => 2,
+					'saleprice' => 0,
+					'total' => 0,
+					'comment' => 'Free issue item',
+					'unit_discount' => 0,
+					'status' => '1',
+					'insertdatetime' => $now,
+					'tbl_user_idtbl_user' => $userID,
+					'tbl_product_idtbl_product' => $row['tbl_product_idtbl_product'],
+					'tbl_grn_idtbl_grn' => $grnID
+				));
+			}
+
+			// untick the paid lines, then tick the selected ones (free item lines are not touched)
+			$this->db->where('tbl_grn_idtbl_grn', $grnID);
+			$this->db->where('free_issue', 1);
+			$this->db->update('tbl_grndetail', array('free_issue' => 0));
+
+			if (!empty($validIds)) {
+				$this->db->where('tbl_grn_idtbl_grn', $grnID);
+				$this->db->where_in('idtbl_grndetail', $validIds);
+				$this->db->update('tbl_grndetail', array('free_issue' => 1, 'updateuser' => $userID, 'updatedatetime' => $now));
+			}
+
+			$this->Recalcgrnactualcost($grnID);
+		}
+
+		if ($error == '' && $this->db->trans_status() === TRUE) {
+			$this->db->trans_commit();
+
+			$actionObj = new stdClass();
+			$actionObj->icon = 'fas fa-gift';
+			$actionObj->title = '';
+			$actionObj->message = empty($inserts) ? 'Free Issue Removed, Actual Cost Updated' : 'Free Issue Applied, Actual Cost Updated';
+			$actionObj->url = '';
+			$actionObj->target = '_blank';
+			$actionObj->type = 'success';
+
+			echo json_encode(array('status' => 1, 'action' => json_encode($actionObj)));
+		} else {
+			$this->db->trans_rollback();
+
+			$actionObj = new stdClass();
+			$actionObj->icon = 'fas fa-exclamation-triangle';
+			$actionObj->title = '';
+			$actionObj->message = ($error != '') ? $error : 'Record Error';
+			$actionObj->url = '';
+			$actionObj->target = '_blank';
+			$actionObj->type = 'danger';
+
+			echo json_encode(array('status' => 2, 'action' => json_encode($actionObj)));
+		}
 	}
 }

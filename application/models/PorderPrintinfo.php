@@ -49,6 +49,9 @@ class PorderPrintinfo extends CI_Model{
     private $rowH        = 44;    // row height (2 text lines fit)
     private $totalY      = 1372;  // total / "continued" line, below the last row
 
+    /* ------------------------------------------------------------------
+     * PO on pre-printed continuous stationery (data only)
+     * ------------------------------------------------------------------ */
     public function Printinvoice($x){
         $this->lq_flags();
         $recordID = (int)$x;
@@ -201,6 +204,291 @@ class PorderPrintinfo extends CI_Model{
         $this->pdf->render();
         $this->lq_noscale();
         $this->pdf->stream($this->lq_filename(strtoupper($co->companyname) . ' - PURCHASE ORDER - ' . $po->porder_no) . '.pdf', array("Attachment" => 0));
+    }
+
+    /* =====================================================================
+       A4 PURCHASE ORDER WITH PRINTED HEADINGS (plain A4 paper)
+       Draws the form design (logo, boxes, column headings) + the data.
+       Every element has a fixed position in pt (page = 595 x 842), so
+       nothing can flow onto a second page.
+       Logo: images/favicon.jpeg (relative to the folder that holds index.php)
+       ===================================================================== */
+    private $hdCompany = array(
+        'name1' => 'SPENCERSZ',
+        'name2' => 'LANKA (PVT) LTD',
+        'reg'   => 'Reg. No. PV-106264',
+        'addr'  => '295, Negombo Road, Wattala, Sri Lanka.',
+        'tel'   => 'Tel: 011 4477491 | Showroom: 011 4477490',
+        'sign'  => 'Spencersz Lanka (Pvt) Ltd'
+    );
+    private $hdLogo        = 'images/favicon.jpeg';   // C:\wamp64\www\Spencersz\images\favicon.jpeg
+
+    private $hdX           = 28;     // left margin
+    private $hdW           = 539;    // content width
+    private $hdColW        = array(40, 70, 177, 45, 45, 81, 81);   // = 539
+    private $hdColAl       = array('center', 'left', 'left', 'center', 'center', 'right', 'right');
+    private $hdColHd       = array('Seq. No.', 'Stock Code', 'Description of Materials', 'Qty.', 'Unit', 'Unit Price', 'Value');
+    private $hdRowsPerPage = 18;
+    private $hdRowH        = 25;     // pt, 2 text lines fit
+    private $hdHeadY       = 222;    // items heading box
+    private $hdBodyY       = 247;    // items body box top
+    private $hdTotH        = 22;     // TOTAL / continued line at the bottom of the body box
+
+    // absolutely positioned block (pt)
+    private function hd_at($x, $y, $w, $h, $html, $style = ''){
+        return '<div style="position:absolute;left:' . $x . 'pt;top:' . $y . 'pt;width:' . $w . 'pt;height:' . $h . 'pt;overflow:hidden;' . $style . '">' . $html . '</div>';
+    }
+
+    // rounded outline box (border is added to the size by Dompdf, so 2 is taken off)
+    private function hd_box($x, $y, $w, $h){
+        return $this->hd_at($x, $y, $w - 2, $h - 2, '', 'border:1px solid #222;border-radius:6px;');
+    }
+
+    private function hd_vline($x, $y, $h){
+        return '<div style="position:absolute;left:' . $x . 'pt;top:' . $y . 'pt;width:0;height:' . $h . 'pt;border-left:1px solid #222;"></div>';
+    }
+
+    private function hd_hline($x, $y, $w){
+        return '<div style="position:absolute;left:' . $x . 'pt;top:' . $y . 'pt;width:' . $w . 'pt;height:0;border-top:1px solid #222;"></div>';
+    }
+
+    public function PrintinvoiceHeaded($x){
+        $d = $this->hd_podata((int)$x);
+        if ($d === null) {
+            show_404();
+            return;
+        }
+
+        $po  = $d['po'];
+        $co  = $d['co'];
+        $c   = $this->hdCompany;
+        $X   = $this->hdX;
+        $W   = $this->hdW;
+        $red = 'color:#e11d2e;';
+
+        $pages = array_chunk($d['rows'], $this->hdRowsPerPage);
+        if (empty($pages)) { $pages = array(array()); }
+        $totalPages = count($pages);
+        $body = '';
+
+        // logo (image if the file exists, otherwise a red framed "S")
+        $logoFile = FCPATH . $this->hdLogo;
+        if (is_file($logoFile)) {
+            $ext  = strtolower(pathinfo($logoFile, PATHINFO_EXTENSION));
+            $mime = ($ext == 'jpg' || $ext == 'jpeg') ? 'image/jpeg' : 'image/png';
+            $logoHtml = '<img src="data:' . $mime . ';base64,' . base64_encode(file_get_contents($logoFile)) . '" style="width:56pt;height:56pt;">';
+        } else {
+            $logoHtml = '<div style="width:52pt;height:52pt;border:2pt solid #e11d2e;text-align:center;line-height:52pt;font-size:26pt;font-weight:bold;color:#e11d2e;">S</div>';
+        }
+
+        // column left edges
+        $colX = array();
+        $acc  = $X;
+        foreach ($this->hdColW as $w) { $colX[] = $acc; $acc += $w; }
+
+        $bodyH = $this->hdRowsPerPage * $this->hdRowH + $this->hdTotH;
+        $totY  = $this->hdBodyY + $bodyH - $this->hdTotH;      // y of the TOTAL line
+
+        foreach ($pages as $index => $lines) {
+            $isLast = ($index == $totalPages - 1);
+            $p = '';
+
+            // ---------- letterhead: logo + company text grouped in the middle, No./Date on the right ----------
+            $p .= $this->hd_at(171, 24, 58, 58, $logoHtml);
+            $p .= $this->hd_at(233, 20, 200, 32, $c['name1'], $red . 'font-size:29pt;font-weight:bold;line-height:32pt;');
+            $p .= $this->hd_at(233, 53, 200, 16, $c['name2'], $red . 'font-size:12pt;font-weight:bold;letter-spacing:4pt;line-height:16pt;');
+            $p .= $this->hd_at(233, 70, 200, 10, $c['reg'],  $red . 'font-size:7.5pt;line-height:10pt;text-align:center;');
+            $p .= $this->hd_at(233, 80, 200, 10, $c['addr'], $red . 'font-size:7.5pt;font-weight:bold;line-height:10pt;');
+            $p .= $this->hd_at(233, 90, 200, 10, $c['tel'],  $red . 'font-size:7.5pt;font-weight:bold;line-height:10pt;');
+
+            // ---------- No. / Date ----------
+            $p .= $this->hd_at(446, 28, 32, 18, 'No.',  'font-size:9.5pt;font-weight:bold;line-height:18pt;text-align:right;');
+            $p .= $this->hd_box(482, 26, 85, 22);
+            $p .= $this->hd_at(488, 26, 75, 22, $this->lq_e($po->porder_no), 'font-size:9pt;line-height:22pt;');
+            $p .= $this->hd_at(446, 58, 32, 18, 'Date', 'font-size:9.5pt;font-weight:bold;line-height:18pt;text-align:right;');
+            $p .= $this->hd_box(482, 56, 85, 22);
+            $p .= $this->hd_at(488, 56, 75, 22, $this->lq_e($po->orderdate), 'font-size:9pt;line-height:22pt;');
+
+            // ---------- Delivery | title | To Messers ----------
+            $p .= $this->hd_box($X, 108, 208, 72);
+            $p .= $this->hd_at($X + 8, 112, 194, 12, 'Delivery', 'font-size:9.5pt;line-height:12pt;');
+            $p .= $this->hd_at($X + 8, 126, 194, 52, $this->lq_lines($d['delLines'], true), 'font-size:8.5pt;line-height:10pt;');
+
+            $p .= $this->hd_box(242, 128, 111, 30);
+            $p .= $this->hd_at(242, 128, 111, 30, 'PURCHASE ORDER', 'font-size:9.5pt;font-weight:bold;text-align:center;line-height:30pt;');
+
+            $p .= $this->hd_box(359, 108, 208, 72);
+            $p .= $this->hd_at(367, 112, 194, 12, 'To Messers', 'font-size:9.5pt;line-height:12pt;');
+            $p .= $this->hd_at(367, 126, 194, 52, $this->lq_lines($d['toLines'], true), 'font-size:8.5pt;line-height:10pt;');
+
+            // ---------- ON or BEFORE | Credit Period ----------
+            $p .= $this->hd_at($X, 188, 76, 18, 'ON or BEFORE', 'font-size:9.5pt;line-height:18pt;');
+            $p .= $this->hd_box(106, 186, 110, 22);
+            $p .= $this->hd_at(112, 186, 100, 22, $this->lq_e($d['onOrBefore']), 'font-size:9pt;line-height:22pt;');
+
+            $p .= $this->hd_at(372, 188, 80, 18, 'Credit Period', 'font-size:9.5pt;line-height:18pt;text-align:right;');
+            $p .= $this->hd_box(457, 186, 110, 22);
+            $p .= $this->hd_at(463, 186, 100, 22, $this->lq_e($d['creditPeriod']), 'font-size:9pt;line-height:22pt;');
+
+            $p .= $this->hd_at($X, 210, 400, 10, 'Please supply the following goods in good order and condition.', 'font-size:7.5pt;line-height:10pt;');
+
+            // ---------- items heading ----------
+            $p .= $this->hd_box($X, $this->hdHeadY, $W, 20);
+            foreach ($this->hdColHd as $k => $h) {
+                $p .= $this->hd_at($colX[$k], $this->hdHeadY, $this->hdColW[$k], 20, $h, 'font-size:8pt;font-weight:bold;text-align:center;line-height:20pt;');
+                if ($k > 0) { $p .= $this->hd_vline($colX[$k], $this->hdHeadY + 1, 18); }
+            }
+
+            // ---------- items body ----------
+            $p .= $this->hd_box($X, $this->hdBodyY, $W, $bodyH);
+            for ($k = 1; $k < 7; $k++) {
+                $p .= $this->hd_vline($colX[$k], $this->hdBodyY + 1, $bodyH - 2 - $this->hdTotH);
+            }
+
+            $n = $index * $this->hdRowsPerPage;
+            foreach ($lines as $i => $r) {
+                $n++;
+                $y = $this->hdBodyY + 1 + $i * $this->hdRowH;
+
+                $desc = (string)$r->product_name;
+                if (trim((string)$r->comment) !== '') { $desc .= ' - ' . $r->comment; }
+
+                $vals = array(
+                    $n,
+                    $this->lq_e($r->product_code),
+                    $this->lq_e($desc),
+                    $this->lq_e($r->qty),
+                    $this->lq_e($r->measure_type),
+                    number_format((float)$r->unitprice, 2),
+                    number_format((float)$r->netprice, 2)
+                );
+
+                foreach ($vals as $k => $v) {
+                    $p .= $this->hd_at($colX[$k] + 3, $y + 3, $this->hdColW[$k] - 6, $this->hdRowH - 3, $v,
+                        'font-size:8pt;line-height:9.5pt;text-align:' . $this->hdColAl[$k] . ';');
+                }
+            }
+
+            // ---------- TOTAL / continued ----------
+            $p .= $this->hd_hline($X + 1, $totY, $W - 2);
+            if ($isLast) {
+                $p .= $this->hd_at($X, $totY, $colX[5] - $X - 6, $this->hdTotH, 'TOTAL', 'font-size:9pt;font-weight:bold;text-align:right;line-height:' . $this->hdTotH . 'pt;');
+                $p .= $this->hd_vline($colX[5], $totY, $this->hdTotH - 1);
+                $p .= $this->hd_at($colX[5] + 3, $totY, $this->hdColW[5] + $this->hdColW[6] - 9, $this->hdTotH,
+                        number_format((float)$po->nettotal, 2), 'font-size:9pt;font-weight:bold;text-align:right;line-height:' . $this->hdTotH . 'pt;');
+            } else {
+                $p .= $this->hd_at($X, $totY, $W - 8, $this->hdTotH, 'Continued on next page...', 'font-size:9pt;font-weight:bold;text-align:right;line-height:' . $this->hdTotH . 'pt;');
+            }
+
+            // ---------- remark / page no | director ----------
+            if ($isLast && $d['supplierId'] != 65 && $d['remark'] !== '') {
+                $p .= $this->hd_at($X, 730, 320, 40, '<b>Remark :</b> ' . $this->lq_e($d['remark']), 'font-size:8.5pt;line-height:10pt;');
+            }
+            if ($totalPages > 1) {
+                $p .= $this->hd_at($X, 774, 200, 10, 'Page ' . ($index + 1) . ' of ' . $totalPages, 'font-size:8pt;line-height:10pt;');
+            }
+
+            $p .= $this->hd_box(357, 728, 210, 58);
+            $p .= $this->hd_at(365, 732, 196, 12, $c['sign'], 'font-size:9.5pt;font-weight:bold;line-height:12pt;');
+            $p .= $this->hd_at(357, 756, 210, 10, '.................................................', 'font-size:9pt;text-align:center;line-height:10pt;');
+            $p .= $this->hd_at(357, 768, 210, 12, 'Director', 'font-size:9.5pt;text-align:center;line-height:12pt;');
+
+            // fixed-size page, nothing inside can flow to the next page
+            $body .= '<div style="position:relative;width:595pt;height:835pt;'
+                . ($isLast ? '' : 'page-break-after:always;') . '">' . $p . '</div>';
+        }
+
+        $html = $this->hd_doc('Purchase Order - ' . $po->porder_no, $body);
+
+        $this->load->library('pdf');
+        $this->pdf->setPaper('A4', 'portrait');
+        $this->pdf->loadHtml($html);
+        $this->pdf->render();
+        $this->pdf->stream($this->lq_filename(strtoupper($co->companyname) . ' - PURCHASE ORDER - ' . $po->porder_no) . '.pdf', array("Attachment" => 0));
+    }
+
+    // everything the A4 print needs (same data rules as Printinvoice)
+    private function hd_podata($recordID){
+        $respond = $this->db->query(
+            "SELECT `tbl_porder`.*, `tbl_supplier`.`suppliername`, `tbl_supplier`.`address_line1`,
+                    `tbl_supplier`.`address_line2`, `tbl_supplier`.`city`, `tbl_supplier`.`telephone_no`
+             FROM `tbl_porder`
+             LEFT JOIN `tbl_supplier` ON `tbl_supplier`.`idtbl_supplier` = `tbl_porder`.`tbl_supplier_idtbl_supplier`
+             WHERE `tbl_porder`.`idtbl_porder` = ? AND `tbl_porder`.`status` IN (1,2)",
+            array($recordID)
+        );
+        if ($respond->num_rows() == 0) { return null; }
+        $po = $respond->row(0);
+
+        $this->db->select('tbl_company.company AS companyname, tbl_company.address1 AS companyaddress, tbl_company.mobile AS companymobile,
+                           tbl_company.phone AS companyphone, tbl_company.email AS companyemail,
+                           tbl_company_branch.branch AS branchname,
+                           tbl_company_branch.address1 AS branchaddress1, tbl_company_branch.address2 AS branchaddress2,
+                           tbl_company_branch.mobile AS branchmobile, tbl_company_branch.phone AS branchphone');
+        $this->db->from('tbl_porder');
+        $this->db->join('tbl_company', 'tbl_company.idtbl_company = tbl_porder.tbl_company_idtbl_company', 'left');
+        $this->db->join('tbl_company_branch', 'tbl_company_branch.idtbl_company_branch = tbl_porder.tbl_company_branch_idtbl_company_branch', 'left');
+        $this->db->where('tbl_porder.idtbl_porder', $recordID);
+        $co = $this->db->get()->row();
+
+        $rows = $this->db->query(
+            "SELECT `tbl_porder_detail`.`qty`, `tbl_porder_detail`.`unitprice`, `tbl_porder_detail`.`netprice`,
+                    `tbl_porder_detail`.`comment`,
+                    `tbl_product`.`product_code`, `tbl_product`.`product_name`,
+                    COALESCE(NULLIF(`tbl_unit`.`unit_short`, ''), `tbl_unit`.`unit`) AS `measure_type`
+             FROM `tbl_porder_detail`
+             LEFT JOIN `tbl_product` ON `tbl_product`.`idtbl_product` = `tbl_porder_detail`.`tbl_product_idtbl_product`
+             LEFT JOIN `tbl_unit` ON `tbl_unit`.`idtbl_unit` = `tbl_product`.`tbl_unit_idtbl_unit`
+             WHERE `tbl_porder_detail`.`status` = 1
+             AND `tbl_porder_detail`.`tbl_porder_idtbl_porder` = ?
+             ORDER BY `tbl_porder_detail`.`idtbl_porder_detail` ASC",
+            array($recordID)
+        )->result();
+
+        $remark     = trim((string)$po->remark);
+        $supplierId = (int)$po->tbl_supplier_idtbl_supplier;
+
+        // To Messers (supplier 65 = one-time supplier, name typed in the remark)
+        $toLines = array($po->suppliername);
+        if ($supplierId == 65 && $remark !== '') { $toLines[] = $remark; }
+        $toLines[] = $po->address_line1;
+        $toLines[] = $po->address_line2;
+        $toLines[] = $po->city;
+        if (strlen((string)$po->telephone_no) >= 9) { $toLines[] = 'Tel: ' . $po->telephone_no; }
+
+        // Delivery (receiving branch, falls back to the company address)
+        $brTel = trim($co->branchmobile . ' / ' . $co->branchphone, ' /');
+        $coTel = trim($co->companymobile . ' / ' . $co->companyphone, ' /');
+        $delLines = array($co->branchname);
+        $brAddr = array(trim((string)$co->branchaddress1), trim((string)$co->branchaddress2));
+        if ($brAddr[0] === '' && $brAddr[1] === '') {
+            $delLines[] = $co->companyaddress;
+        } else {
+            $delLines[] = $brAddr[0];
+            $delLines[] = $brAddr[1];
+        }
+        $delTel = ($brTel !== '') ? $brTel : $coTel;
+        if ($delTel !== '') { $delLines[] = 'Tel: ' . $delTel; }
+
+        return array(
+            'po'           => $po,
+            'co'           => $co,
+            'rows'         => $rows,
+            'remark'       => $remark,
+            'supplierId'   => $supplierId,
+            'toLines'      => $toLines,
+            'delLines'     => $delLines,
+            'onOrBefore'   => $this->lq_pick($po, array('deliverydate', 'delivery_date', 'requireddate', 'required_date', 'duedate', 'due_date')),
+            'creditPeriod' => $this->lq_pick($po, array('creditperiod', 'credit_period', 'creditdays', 'credit_days'))
+        );
+    }
+
+    private function hd_doc($title, $body){
+        $css = '@page { size: A4 portrait; margin: 0; } '
+             . 'html, body { margin: 0; padding: 0; } '
+             . 'body { font-family: Helvetica, Arial, sans-serif; font-size: 9pt; color: #000; }';
+        return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' . $this->lq_e($title) . '</title><style>'
+            . $css . '</style></head><body>' . $body . '</body></html>';
     }
 
     /* ================= data-only print helpers (continuous stationery) ================= */
