@@ -89,7 +89,7 @@ class PorderPrintinfo extends CI_Model{
         $respond2 = $this->db->query(
             "SELECT `tbl_porder_detail`.`qty`, `tbl_porder_detail`.`unitprice`, `tbl_porder_detail`.`netprice`,
                     `tbl_porder_detail`.`comment`,
-                    `tbl_product`.`product_code`, `tbl_product`.`product_name`,
+                    `tbl_product`.`model_no`, `tbl_product`.`product_name`,
                     COALESCE(NULLIF(`tbl_unit`.`unit_short`, ''), `tbl_unit`.`unit`) AS `measure_type`
              FROM `tbl_porder_detail`
              LEFT JOIN `tbl_product` ON `tbl_product`.`idtbl_product` = `tbl_porder_detail`.`tbl_product_idtbl_product`
@@ -169,7 +169,7 @@ class PorderPrintinfo extends CI_Model{
                 }
 
                 $p .= $this->cell(0, $y, $n, 'center');                                          // Seq. No.
-                $p .= $this->cell(1, $y, $this->lq_e($r->product_code));                         // Stock Code
+                $p .= $this->cell(1, $y, $this->lq_e($r->model_no));                            // Model No.
                 $p .= $this->cell(2, $y, $this->lq_e($desc));                                    // Description
                 $p .= $this->cell(3, $y, $this->lq_e($r->qty), 'center');                        // Qty
                 $p .= $this->cell(4, $y, $this->lq_e($r->measure_type), 'center');               // Unit
@@ -227,7 +227,7 @@ class PorderPrintinfo extends CI_Model{
     private $hdW           = 539;    // content width
     private $hdColW        = array(40, 70, 177, 45, 45, 81, 81);   // = 539
     private $hdColAl       = array('center', 'left', 'left', 'center', 'center', 'right', 'right');
-    private $hdColHd       = array('Seq. No.', 'Stock Code', 'Description of Materials', 'Qty.', 'Unit', 'Unit Price', 'Value');
+    private $hdColHd       = array('Seq. No.', 'Model No.', 'Description of Materials', 'Qty.', 'Unit', 'Unit Price', 'Value');
     private $hdRowsPerPage = 18;
     private $hdRowH        = 25;     // pt, 2 text lines fit
     private $hdHeadY       = 222;    // items heading box
@@ -355,7 +355,7 @@ class PorderPrintinfo extends CI_Model{
 
                 $vals = array(
                     $n,
-                    $this->lq_e($r->product_code),
+                    $this->lq_e($r->model_no),
                     $this->lq_e($desc),
                     $this->lq_e($r->qty),
                     $this->lq_e($r->measure_type),
@@ -434,7 +434,7 @@ class PorderPrintinfo extends CI_Model{
         $rows = $this->db->query(
             "SELECT `tbl_porder_detail`.`qty`, `tbl_porder_detail`.`unitprice`, `tbl_porder_detail`.`netprice`,
                     `tbl_porder_detail`.`comment`,
-                    `tbl_product`.`product_code`, `tbl_product`.`product_name`,
+                    `tbl_product`.`model_no`, `tbl_product`.`product_name`,
                     COALESCE(NULLIF(`tbl_unit`.`unit_short`, ''), `tbl_unit`.`unit`) AS `measure_type`
              FROM `tbl_porder_detail`
              LEFT JOIN `tbl_product` ON `tbl_product`.`idtbl_product` = `tbl_porder_detail`.`tbl_product_idtbl_product`
