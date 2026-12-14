@@ -656,17 +656,17 @@ class PdfGRNinfo extends CI_Model {
                 $p .= $this->hd_at($colX[5] + 3, $this->hdWideY, $this->hdColW[5] - 6, $this->hdWideH, number_format($grn_total, 2), 'font-size:9.5pt;font-weight:bold;text-align:right;line-height:' . $this->hdWideH . 'pt;');
             }
 
-            // ---------- sign boxes: Issued by | Taken by | Received in Good Condition ----------
-            $sx   = array(28, 209, 390);
-            $row1 = array('Issued by', 'Taken by', 'Received in Good Condition');
-            $row2 = array('Date', 'Vehicle No.', 'Date');
-            foreach (array(array(728, 47, $row1), array(780, 43, $row2)) as $grp) {
-                foreach ($sx as $k => $bx) {
-                    $p .= $this->hd_box($bx, $grp[0], 177, $grp[1]);
-                    $p .= $this->hd_at($bx + 1, $grp[0] + $grp[1] - 14, 175, 13, $grp[2][$k],
-                        'background:#222;color:#fff;font-size:8pt;font-weight:bold;text-align:center;line-height:13pt;'
-                        . 'border-bottom-left-radius:5px;border-bottom-right-radius:5px;');
-                }
+            // ---------- sign boxes: one row ----------
+            // x, y, height, caption
+            $signBoxes = array(
+                array(28,  728, 47, 'Date'),
+                array(390, 728, 47, 'Received in Good Condition')
+            );
+            foreach ($signBoxes as $b) {
+                $p .= $this->hd_box($b[0], $b[1], 177, $b[2]);
+                $p .= $this->hd_at($b[0] + 1, $b[1] + $b[2] - 14, 175, 13, $b[3],
+                    'background:#222;color:#fff;font-size:8pt;font-weight:bold;text-align:center;line-height:13pt;'
+                    . 'border-bottom-left-radius:5px;border-bottom-right-radius:5px;');
             }
 
             // fixed-size page, nothing inside can flow to the next page

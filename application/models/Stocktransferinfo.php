@@ -2,11 +2,13 @@
 class Stocktransferinfo extends CI_Model{
 
     private $stepby=array(2 => 'from', 3 => 'from', 4 => 'to', 5 => 'to', 6 => 'to');
+    private $permcache=array();
 
     const SERIAL_INSTOCK=1;
     const SERIAL_TRANSIT=6;
-    const MOVE_TRANSFER=6; 
-    const FIFO_PERMISSION='stocktransfer-approve';
+    const MOVE_TRANSFER=6;
+    const FIFO_PERMISSION='stocktransfer-check';       // ignore FIFO approval
+    const DISPATCH_PERMISSION='stocktransfer-approve'; // Approve & Dispatch button
     const FIFO_GUARD='web-erp';
     const FIFO_TOKEN_MINUTES=15;
 
@@ -151,7 +153,8 @@ class Stocktransferinfo extends CI_Model{
                                 ORDER BY g.grndate, g.idtbl_grn, ps.idtbl_product_serial", array($pid, $from));
         echo json_encode($respond->result());
     }
-        /* Verifies the approver's username/password + permission, and returns a one-time token */
+
+    /* Verifies the approver's username/password + permission, and returns a one-time token */
     public function Fifoignoreverify(){
         $userID=(int)$_SESSION['userid'];
         $username=trim($this->input->post('username'));
@@ -166,14 +169,7 @@ class Stocktransferinfo extends CI_Model{
             return $this->respond(false, 'Invalid username or password.');
         }
 
-        $perm=$this->db->query("SELECT 1
-                                FROM tbl_user_has_tbl_roles ur
-                                JOIN tbl_roles r ON r.idtbl_roles = ur.tbl_roles_idtbl_roles AND r.status = 1
-                                JOIN tbl_roles_has_tbl_permissions rp ON rp.tbl_roles_idtbl_roles = r.idtbl_roles
-                                JOIN tbl_permissions p ON p.idtbl_permissions = rp.tbl_permissions_idtbl_permissions
-                                WHERE ur.tbl_user_idtbl_user = ? AND p.permission = ? AND p.guard_name = ?
-                                LIMIT 1", array((int)$u->idtbl_user, self::FIFO_PERMISSION, self::FIFO_GUARD))->row();
-        if(!$perm){
+        if(!$this->haspermission(self::FIFO_PERMISSION, (int)$u->idtbl_user)){
             return $this->respond(false, 'This user does not have permission to approve ignoring FIFO.');
         }
 
@@ -292,7 +288,7 @@ class Stocktransferinfo extends CI_Model{
 
             /* ---- product with serial numbers ---- */
             $ph=$this->placeholders($ids);
-                        $rows=$this->db->query("SELECT ps.idtbl_product_serial AS id, ps.serialno FROM tbl_product_serial ps
+            $rows=$this->db->query("SELECT ps.idtbl_product_serial AS id, ps.serialno FROM tbl_product_serial ps
                                     WHERE ps.tbl_product_idtbl_product = ? AND ps.status = 1
                                         AND ps.tbl_company_branch_idtbl_company_branch = ?
                                         AND ps.idtbl_product_serial IN ($ph)
@@ -306,7 +302,7 @@ class Stocktransferinfo extends CI_Model{
             $fifonote='';
             $fifo=$this->fifocheck($productID, $from, $ids, $fifonote);
             if($fifo!==true){
-                if($override){ $bypassed[]=array('pid'=>$productID, 'msg'=>$fifonote); }  
+                if($override){ $bypassed[]=array('pid'=>$productID, 'msg'=>$fifonote); }
                 else { return $this->fail($fifo); }
             }
             elseif($override && !empty($it['ignored'])){
@@ -399,6 +395,11 @@ class Stocktransferinfo extends CI_Model{
         if(!$this->canact((int)$t->transfer_status, (int)$t->from_branch_id, (int)$t->to_branch_id, $ub)){
             $who=($this->stepby[$next]=='from') ? 'sending' : 'receiving';
             return $this->fail('This step must be done by the '.$who.' location.');
+        }
+
+        // Approve & Dispatch needs the permission
+        if($next==3 && !$this->haspermission(self::DISPATCH_PERMISSION)){
+            return $this->fail('You do not have permission to approve and dispatch transfers.');
         }
 
         if($next==3){
@@ -617,6 +618,25 @@ class Stocktransferinfo extends CI_Model{
 
     /* ---------------------------------------------------------- common functions */
 
+    /* Does a user have a permission through any active role? (cached per request)
+       $userID = null -> the logged-in user */
+    private function haspermission($perm, $userID=null){
+        $userID=($userID===null) ? (int)$_SESSION['userid'] : (int)$userID;
+        $key=$userID.'|'.$perm;
+
+        if(!isset($this->permcache[$key])){
+            $row=$this->db->query("SELECT 1
+                                   FROM tbl_user_has_tbl_roles ur
+                                   JOIN tbl_roles r ON r.idtbl_roles = ur.tbl_roles_idtbl_roles AND r.status = 1
+                                   JOIN tbl_roles_has_tbl_permissions rp ON rp.tbl_roles_idtbl_roles = r.idtbl_roles
+                                   JOIN tbl_permissions p ON p.idtbl_permissions = rp.tbl_permissions_idtbl_permissions
+                                   WHERE ur.tbl_user_idtbl_user = ? AND p.permission = ? AND p.guard_name = ?
+                                   LIMIT 1", array($userID, $perm, self::FIFO_GUARD))->row();
+            $this->permcache[$key]=$row ? true : false;
+        }
+        return $this->permcache[$key];
+    }
+
     /* plain (non-serial) product: is it serial tracked at this location, and how much can still be transferred.
        Locks the stock rows (call inside a transaction). */
     private function plainavailable($productID, $branchID){
@@ -723,20 +743,34 @@ class Stocktransferinfo extends CI_Model{
 
     private function headerquery(){
         $this->db->select('t.idtbl_stock_transfer AS id, t.transfer_no AS no, t.transfer_date AS date, t.transfer_type AS type,
-                           t.from_branch_id, t.to_branch_id, t.vehicle_no AS vehicle, t.driver_name AS driver,
-                           t.driver_contact AS contact, t.remark, t.total_qty AS qty, t.transfer_status AS status,
-                           fb.branch AS from_name, fb.type AS from_type, tb.branch AS to_name, tb.type AS to_type');
+                        t.from_branch_id, t.to_branch_id, t.vehicle_no AS vehicle, t.driver_name AS driver,
+                        t.driver_contact AS contact, t.remark, t.total_qty AS qty, t.transfer_status AS status,
+                        fb.branch AS from_name, fb.code AS from_code, fb.type AS from_type,
+                        tb.branch AS to_name, tb.code AS to_code, tb.type AS to_type');
         $this->db->from('tbl_stock_transfer t');
         $this->db->join('tbl_company_branch fb', 'fb.idtbl_company_branch = t.from_branch_id');
         $this->db->join('tbl_company_branch tb', 'tb.idtbl_company_branch = t.to_branch_id');
         $this->db->where('t.status', 1);
     }
 
+    /* adds can_act / no_perm / wait_name to a transfer row.
+       can_act = this user may do the next step now (location + permission).
+       no_perm = the location is right, but the user lacks the permission for the next step. */
     private function decorate($r, $ub){
-        $r->can_act=$this->canact((int)$r->status, (int)$r->from_branch_id, (int)$r->to_branch_id, $ub);
+        $status=(int)$r->status;
+
+        $r->can_act=$this->canact($status, (int)$r->from_branch_id, (int)$r->to_branch_id, $ub);
+        $r->no_perm=false;
+
+        // status 2 (Loaded) -> next step 3 = Approve & Dispatch
+        if($r->can_act && $status==2 && !$this->haspermission(self::DISPATCH_PERMISSION)){
+            $r->can_act=false;
+            $r->no_perm=true;
+        }
+
         $r->wait_name='';
-        if((int)$r->status<6){
-            $r->wait_name=($this->stepby[$r->status+1]=='from') ? $r->from_name : $r->to_name;
+        if($status<6){
+            $r->wait_name=($this->stepby[$status+1]=='from') ? $r->from_name : $r->to_name;
         }
         return $r;
     }
