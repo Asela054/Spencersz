@@ -10,8 +10,8 @@ include "include/topnavbar.php";
     .tn-grid{display:flex;gap:14px;margin-bottom:14px;}
     .tn-box{flex:1;border:1px solid #ced4da;border-radius:4px;padding:9px 12px;}
     .tn-box small{display:block;color:#6c757d;}
-    .tn table{width:100%;border-collapse:collapse;margin-bottom:14px;}
-    .tn th,.tn td{border:1px solid #ced4da;padding:6px 8px;vertical-align:top;text-align:left;}
+    .tn table{width:100%;border-collapse:collapse;margin-bottom:14px;font-size:12px;}
+    .tn th,.tn td{border:1px solid #ced4da;padding:6px 8px;vertical-align:top;text-align:left;font-size:12px;}
     .tn th{background:#f1f3f5;}
     .tn-sign{display:flex;gap:24px;margin-top:50px;}
     .tn-sign div{flex:1;border-top:1px solid #212529;padding-top:4px;text-align:center;font-size:12px;}
@@ -365,6 +365,8 @@ include "include/topnavbar.php";
                             var n = STEPS[r.status];
                             if (r.can_act) {
                                 b += '<button class="btn btn-sm btnnext text-white" style="background:' + n.color + '" data-id="' + r.id + '"><i class="fas ' + n.icon + ' mr-1"></i>' + n.action + '</button>';
+                            } else if (r.no_perm) {
+                                b += '<span class="text-muted small"><i class="fas fa-lock mr-1"></i>No permission to dispatch</span>';
                             } else {
                                 b += '<span class="text-muted small"><i class="far fa-clock mr-1"></i>Waiting for <b>' + esc(r.wait_name) + '</b></span>';
                             }
@@ -518,7 +520,7 @@ include "include/topnavbar.php";
             if (!t) { return; }
             var w = window.open('', '_blank', 'width=900,height=800');
             if (!w) { notify('Allow pop-ups to print the transfer note.', 'warn'); return; }
-            w.document.write('<html><head><title>' + esc(t.note_no) + '</title><style>body{margin:24px}' + $('#notecss').html() + '</style></head><body>' + noteHtml(t) + '</body></html>');
+            w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(t.note_no) + '</title><style>body{margin:24px}' + $('#notecss').html() + '</style></head><body>' + noteHtml(t) + '</body></html>');
             w.document.close();
             w.focus();
             setTimeout(function() { w.print(); }, 300);
@@ -695,13 +697,18 @@ include "include/topnavbar.php";
             }
             var n = STEPS[t.status];
             var who = n.by === 'from' ? t.from_name : t.to_name;
-            var btn = t.can_act
-                ? '<button type="button" class="btn btn-sm text-white px-4 btnnext" style="background:' + n.color + '" data-id="' + t.id + '"><i class="fas ' + n.icon + ' mr-1"></i>' + n.action + '</button>'
-                : '<span class="text-muted small"><i class="far fa-clock mr-1"></i>Waiting for <b>' + esc(who) + '</b></span>';
+            var btn;
+            if (t.can_act) {
+                btn = '<button type="button" class="btn btn-sm text-white px-4 btnnext" style="background:' + n.color + '" data-id="' + t.id + '"><i class="fas ' + n.icon + ' mr-1"></i>' + n.action + '</button>';
+            } else if (t.no_perm) {
+                btn = '<span class="text-muted small"><i class="fas fa-lock mr-1"></i>No permission to dispatch</span>';
+            } else {
+                btn = '<span class="text-muted small"><i class="far fa-clock mr-1"></i>Waiting for <b>' + esc(who) + '</b></span>';
+            }
             return '<div class="st-next mb-3 d-flex justify-content-between align-items-center flex-wrap">' +
-                   '<div class="mr-3"><div class="font-weight-bold"><i class="fas ' + n.icon + ' mr-2" style="color:' + n.color + '"></i>Next step: ' + n.label + '</div>' +
-                   '<div class="small text-muted">' + n.effect + '</div>' +
-                   '<div class="small mt-1"><i class="fas fa-user-check mr-1 text-muted"></i>Done by: <b>' + esc(who) + '</b></div></div>' + btn + '</div>';
+                '<div class="mr-3"><div class="font-weight-bold"><i class="fas ' + n.icon + ' mr-2" style="color:' + n.color + '"></i>Next step: ' + n.label + '</div>' +
+                '<div class="small text-muted">' + n.effect + '</div>' +
+                '<div class="small mt-1"><i class="fas fa-user-check mr-1 text-muted"></i>Done by: <b>' + esc(who) + '</b></div></div>' + btn + '</div>';
         }
         function serialState(t) {
             if (t.status < 3) { return { l: 'In stock at ' + t.from_name, c: '#28a745' }; }
@@ -790,17 +797,21 @@ include "include/topnavbar.php";
         function noteHtml(t) {
             var rows = '', i = 0, total = 0;
             var cr = actorName(t, 1), rc = actorName(t, 6);
+            var fromcode = t.from_code ? ' (' + esc(t.from_code) + ')' : '';
+            var tocode = t.to_code ? ' (' + esc(t.to_code) + ')' : '';
+
             $.each(t.items, function(k, it) {
                 i++; total += num(it.qty);
                 rows += '<tr><td>' + i + '</td><td>' + esc(it.code) + '</td><td>' + esc(it.name) + '</td><td style="text-align:center">' + fq(it.qty) + '</td><td>' + (it.serials.length ? esc(it.serials.join(', ')) : '-') + '</td></tr>';
             });
             total = Math.round(total * 1000) / 1000;
+
             return '<div class="tn">' +
-                '<div class="tn-head"><div><div class="tn-co">Spencersz (Pvt) Ltd</div><div>Stock Transfer Note</div></div>' +
+                '<div class="tn-head"><div><div class="tn-co">Spencersz Lanka (Pvt) Ltd</div><div>Advice of Despatch (AOD)</div></div>' +
                 '<div class="tn-title">' + esc(t.note_no) + '<div style="font-size:12px;font-weight:400">Transfer: ' + esc(t.no) + '</div><div style="font-size:12px;font-weight:400">Date: ' + esc(t.date) + '</div></div></div>' +
                 '<div class="tn-grid">' +
-                '<div class="tn-box"><small>From (' + tname(t.from_type) + ')</small><b>' + esc(t.from_name) + '</b></div>' +
-                '<div class="tn-box"><small>To (' + tname(t.to_type) + ')</small><b>' + esc(t.to_name) + '</b></div>' +
+                '<div class="tn-box"><small>From (' + tname(t.from_type) + ')</small><b>' + esc(t.from_name) + fromcode + '</b></div>' +
+                '<div class="tn-box"><small>To (' + tname(t.to_type) + ')</small><b>' + esc(t.to_name) + tocode + '</b></div>' +
                 '<div class="tn-box"><small>Vehicle / Driver</small><b>' + esc(t.vehicle) + '</b><br>' + esc(t.driver) + (t.contact ? ' (' + esc(t.contact) + ')' : '') + '</div></div>' +
                 '<div class="tn-grid">' +
                 '<div class="tn-box"><small>Created by (' + esc(t.from_name) + ')</small><b>' + (cr ? esc(cr) : '-') + '</b></div>' +
@@ -808,12 +819,12 @@ include "include/topnavbar.php";
                 '<div class="tn-box"><small>Products / Total Qty</small><b>' + i + ' product(s) / ' + fq(total) + ' qty</b></div></div>' +
                 '<table><thead><tr><th style="width:36px">#</th><th style="width:90px">Code</th><th>Product</th><th style="width:60px">Qty</th><th>Serial numbers</th></tr></thead><tbody>' + rows +
                 '<tr><td colspan="3" style="text-align:right"><b>Total (' + i + ' product' + (i === 1 ? '' : 's') + ')</b></td><td style="text-align:center"><b>' + fq(total) + '</b></td><td></td></tr></tbody></table>' +
-                (t.remark ? '<div style="margin-bottom:10px"><b>Remark:</b> ' + esc(t.remark) + '</div>' : '') +
+                (t.remark ? '<div style="margin-bottom:6px"><b>Remark:</b> ' + esc(t.remark) + '</div>' : '') +
+                '<div style="margin-bottom:10px"><b>Prepared by:</b> ' + (cr ? esc(cr) : '-') + '</div>' +
                 '<div class="tn-sign">' +
-                    '<div>' + (cr ? '<b>' + esc(cr) + '</b><br>' : '') + 'Prepared by (sending)</div>' +
-                    '<div>Approved by (sending)</div>' +
+                    '<div>Approval by</div>' +
                     '<div>Driver</div>' +
-                    '<div>' + (rc ? '<b>' + esc(rc) + '</b><br>' : '') + 'Received by (receiving)</div>' +
+                    '<div>' + (rc ? '<b>' + esc(rc) + '</b><br>' : '') + 'Received by</div>' +
                 '</div></div>';
         }
         function opennote(id) {

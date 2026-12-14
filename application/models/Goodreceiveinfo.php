@@ -1902,5 +1902,5 @@
 
 			echo json_encode(array('status' => 2, 'action' => json_encode($actionObj)));
 		}
-	}
+	} 
 }

@@ -3249,5 +3249,5 @@ function checkjob(confirmnot){
         }
     });
 }
-</script>
+</script> 
 <?php include "include/footer.php"; ?>
