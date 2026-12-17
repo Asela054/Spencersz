@@ -100,13 +100,13 @@ class Stocktransferinfo extends CI_Model{
 
         $search='';
         if($term!==''){
-            $like='%'.$this->db->escape_like_str($term).'%';
-            $search=" AND (p.product_name LIKE ? OR p.product_code LIKE ? OR p.barcode LIKE ?)";
-            array_push($params, $like, $like, $like);
+            $like='%'.addcslashes($term, '%_\\').'%';
+            $search=" AND (p.product_name LIKE ? OR p.product_code LIKE ? OR p.barcode LIKE ? OR p.model_no LIKE ?)";
+            array_push($params, $like, $like, $like, $like);
         }
 
-        $sql="SELECT x.id, x.code, x.name, x.tracked, x.free FROM (
-                SELECT p.idtbl_product AS id, p.product_code AS code, p.product_name AS name,
+            $sql="SELECT x.id, x.code, x.name, x.model_no, x.tracked, x.free FROM (
+                SELECT p.idtbl_product AS id, p.product_code AS code, p.product_name AS name, p.model_no,
                        IF(COALESCE(sr.total, 0) > 0, 1, 0) AS tracked,
                        IF(COALESCE(sr.total, 0) > 0, COALESCE(sr.free, 0), COALESCE(sk.qty, 0) - COALESCE(rs.reserved, 0)) AS free
                 FROM tbl_product p

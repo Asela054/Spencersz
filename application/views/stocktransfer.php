@@ -386,6 +386,7 @@ include "include/topnavbar.php";
             if(!item.id){ return item.text; }          // placeholder / "searching…"
             var low = item.free < 3;
             return $('<div class="st-prod' + (low ? ' st-low' : '') + '"><span>' + esc(item.text) +
+                    (item.model ? '<small class="d-block">Model: ' + esc(item.model) + '</small>' : '') +
                     (item.tracked ? '' : '<span class="st-noser">no serial</span>') + '</span>' +
                     '<span class="st-qty">' + (low ? 'Low · ' : '') + fq(item.free) + ' available</span></div>');
         }
@@ -405,8 +406,8 @@ include "include/topnavbar.php";
                 data: function(p){ return { from: $('#n_from').val(), term: p.term || '' }; },
                 processResults: function(rows){
                     return { results: $.map(rows, function(r){
-                        return { id: r.id, text: r.code + ' - ' + r.name, code: r.code, name: r.name,
-                                 free: parseFloat(r.free) || 0, tracked: parseInt(r.tracked, 10) === 1 };
+                        return { id: r.id, text: r.code + ' - ' + r.name, code: r.code, name: r.name, model: r.model_no || '',
+                            free: parseFloat(r.free) || 0, tracked: parseInt(r.tracked, 10) === 1 };
                     })};
                 }
             },

@@ -64,6 +64,7 @@ class Reportinfo extends CI_Model {
         $sql = "SELECT
                     s.idtbl_stock,
                     p.model_no,
+                    g.grn_no,
                     l.branch AS wh_name,
                     s.qty,
                     (IF(gl.qty > 0, gl.total / gl.qty, 0) * $factor) AS unitprice,
